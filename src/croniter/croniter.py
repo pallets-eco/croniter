@@ -378,6 +378,10 @@ class croniter:
         )
 
     def get_prev(self, ret_type=None, start_time=None, update_current=True):
+        if start_time and self._expand_from_start_time:
+            raise ValueError(
+                "start_time is not supported when using expand_from_start_time = True."
+            )
         return self._get_next(
             ret_type=ret_type, start_time=start_time, is_prev=True, update_current=update_current
         )
