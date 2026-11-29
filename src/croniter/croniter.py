@@ -491,7 +491,7 @@ class croniter:
             raise
 
     def iter(self, *args, **kwargs):
-        return self.all_prev if self._is_prev else self.all_next
+        return (self.all_prev if self._is_prev else self.all_next)(*args, **kwargs)
 
     def __iter__(self):
         return self
