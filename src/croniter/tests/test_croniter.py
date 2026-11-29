@@ -3305,6 +3305,12 @@ class CroniterTest(base.TestCase):
             ValueError, expanded_croniter.get_next, datetime, start_time=datetime(2024, 7, 12)
         )
 
+    def test_get_prev_fails_with_expand_from_start_time_true(self):
+        expanded_croniter = croniter("0 0 */5 * *", expand_from_start_time=True)
+        self.assertRaises(
+            ValueError, expanded_croniter.get_prev, datetime, start_time=datetime(2024, 7, 12)
+        )
+
     def test_get_next_update_current(self):
         cron = croniter("* * * * * *")
 
