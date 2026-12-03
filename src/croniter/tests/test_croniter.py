@@ -6,7 +6,7 @@ import subprocess
 import sys
 import unittest
 import zoneinfo
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from functools import partial
 from time import sleep
 
@@ -16,6 +16,7 @@ import pytz
 from croniter import (
     CroniterBadCronError,
     CroniterBadDateError,
+    CroniterBadTypeRangeError,
     CroniterNotAlphaError,
     CroniterUnsupportedSyntaxError,
     croniter,
@@ -1316,6 +1317,24 @@ class CroniterTest(base.TestCase):
             self.assertRaises(CroniterBadCronError, croniter, expr, datetime(2020, 1, 1))
         # ASCII whitespace still separates fields, repeated or around the expression.
         self.assertTrue(croniter.is_valid(" 0\t0  *\n* *\n"))
+
+    def test_start_time_type_validation(self):
+        # A non-datetime/non-number start_time must be rejected up front, not
+        # stored raw to blow up later inside get_next()/get_prev().
+        for bad in (date(2026, 1, 1), "2026-01-01", timezone.utc, ["2026-01-01"], object()):
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter("0 0 * * *", start_time=bad)
+        # datetime, int, float and None (defaults to now) stay accepted.
+        croniter("0 0 * * *", start_time=datetime(2026, 1, 1))
+        croniter("0 0 * * *", start_time=1767139200)
+        croniter("0 0 * * *", start_time=1767139200.5)
+        it = croniter("0 0 * * *")
+        self.assertIsInstance(it.get_next(datetime), datetime)
+        it = croniter("0 0 * * *", start_time=datetime(2026, 1, 1))
+        it.set_current(datetime(2026, 2, 1), force=True)
+        with self.assertRaises(CroniterBadTypeRangeError):
+            it.set_current("2026-03-01", force=True)
+        it.set_current(None, force=True)  # None is a no-op
 
     def test_is_valid_strict(self):
         # Feb 31 - never exists

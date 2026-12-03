@@ -395,7 +395,11 @@ class croniter:
             if isinstance(start_time, datetime.datetime):
                 self.tzinfo = start_time.tzinfo
                 start_time = self.datetime_to_timestamp(start_time)
-
+            elif not isinstance(start_time, (int, float)):
+                raise CroniterBadTypeRangeError(
+                    "start_time must be a datetime or a UNIX timestamp (int/float), "
+                    f"not {type(start_time).__name__!r}"
+                )
             self.start_time = start_time
             self.dst_start_time = start_time
             self.cur = start_time
