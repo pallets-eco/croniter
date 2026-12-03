@@ -978,6 +978,10 @@ class croniter:
 
     @classmethod
     def _expand(cls, expr_format, hash_id=None, second_at_beginning=False, from_timestamp=None, from_timestamp_tz=None, strict=False, strict_year=None):
+        if not isinstance(expr_format, str):
+            raise CroniterBadTypeRangeError(
+                f"expr_format must be a str, not {type(expr_format).__name__!r}"
+            )
         # Split the expression in components, and normalize L -> l, MON -> mon,
         # etc. Keep expr_format untouched so we can use it in the exception
         # messages.
@@ -1434,7 +1438,7 @@ class croniter:
                 hash_id = hash_id.encode(encoding)
         try:
             cls.expand(expression, hash_id=hash_id, second_at_beginning=second_at_beginning, strict=strict, strict_year=strict_year)
-        except CroniterError:
+        except (CroniterError, CroniterBadTypeRangeError):
             return False
         return True
 
