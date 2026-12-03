@@ -16,6 +16,7 @@ import pytz
 from croniter import (
     CroniterBadCronError,
     CroniterBadDateError,
+    CroniterBadTypeRangeError,
     CroniterNotAlphaError,
     CroniterUnsupportedSyntaxError,
     croniter,
@@ -1316,6 +1317,16 @@ class CroniterTest(base.TestCase):
             self.assertRaises(CroniterBadCronError, croniter, expr, datetime(2020, 1, 1))
         # ASCII whitespace still separates fields, repeated or around the expression.
         self.assertTrue(croniter.is_valid(" 0\t0  *\n* *\n"))
+
+    def test_non_string_expression_type(self):
+        # Non-str expressions must raise croniter's own type error instead of
+        # leaking a raw AttributeError/TypeError from inside the parser.
+        for bad in (123, None, 2.5, b"0 0 * * *", ["0", "0", "*", "*", "*"], object()):
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter(bad)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter.expand(bad)
+            self.assertFalse(croniter.is_valid(bad), bad)
 
     def test_is_valid_strict(self):
         # Feb 31 - never exists
