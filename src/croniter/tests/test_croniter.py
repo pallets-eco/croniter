@@ -4043,6 +4043,20 @@ class CroniterTest(base.TestCase):
             ],
         )
 
+    def test_year_range_no_cyclic_widening_or_wrap(self):
+        c = croniter("0 0 1 1 * 0 2026-2026", datetime(2025, 12, 31))
+        self.assertEqual(c.expanded[6], [2026])
+        self.assertEqual(c.get_next(datetime), datetime(2026, 1, 1))
+        with self.assertRaises(CroniterBadDateError):
+            c.get_next(datetime)
+
+        with self.assertRaises(CroniterBadCronError):
+            croniter("0 0 1 1 * 0 2026-2025", datetime(2026, 1, 1))
+        self.assertFalse(croniter.is_valid("0 0 1 1 * 0 2026-2025"))
+
+        c_asc = croniter("0 0 1 1 * 0 2026-2028", datetime(2025, 12, 31))
+        self.assertEqual(c_asc.expanded[6], [2026, 2027, 2028])
+
     def _test_cron_ranges(
         self, expr, wanted, generator=None, loops=None, start=None, is_prev=None
     ):
