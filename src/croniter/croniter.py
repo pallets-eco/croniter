@@ -1217,7 +1217,7 @@ class croniter:
                     elif low > high:
                         if field_index == YEAR_FIELD:
                             raise CroniterBadCronError(
-                                f"[{expr_format}] is not acceptable, out of range"
+                                f"[{expr_format}] is not acceptable, year range {low}-{high} is reversed"
                             )
                         whole_field_range = list(
                             range(cls.RANGES[field_index][0], cls.RANGES[field_index][1] + 1, 1)

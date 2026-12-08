@@ -4050,7 +4050,7 @@ class CroniterTest(base.TestCase):
         with self.assertRaises(CroniterBadDateError):
             c.get_next(datetime)
 
-        with self.assertRaises(CroniterBadCronError):
+        with self.assertRaisesRegex(CroniterBadCronError, "2026-2025 is reversed"):
             croniter("0 0 1 1 * 0 2026-2025", datetime(2026, 1, 1))
         self.assertFalse(croniter.is_valid("0 0 1 1 * 0 2026-2025"))
 
