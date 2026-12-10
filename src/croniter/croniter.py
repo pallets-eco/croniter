@@ -829,21 +829,38 @@ class croniter:
             # There was a DST change. So check if there is a alternative cron time
             # for the other UTC offset.
             alternative_unaware_time = now.replace(tzinfo=None) + offset_delta
-            alternative_unaware_time = self._calc(
-                alternative_unaware_time, expanded, nth_weekday_of_month, is_prev
-            )
-            alternative_aware_time, exists = _add_tzinfo(alternative_unaware_time, now, is_prev)
+            while True:
+                alternative_unaware_time = self._calc(
+                    alternative_unaware_time, expanded, nth_weekday_of_month, is_prev
+                )
+                alternative_aware_time, exists = _add_tzinfo(
+                    alternative_unaware_time, now, is_prev
+                )
 
-            if not exists:
-                # The alternative crossed a DST gap and was shifted forward to
-                # the next existing wall clock. Such a manufactured time is not
-                # a fire time the expression names, so keep the regular
-                # candidate instead.
-                return aware_time
+                if not exists:
+                    # The alternative crossed a DST gap and was shifted forward to
+                    # the next existing wall clock. Such a manufactured time is not
+                    # a fire time the expression names, so keep the regular
+                    # candidate instead.
+                    return aware_time
 
-            if not _is_successor(alternative_aware_time, now, is_prev):
-                # The alternative time is an ancestor of now. Thus it is not an alternative.
-                return aware_time
+                if _is_successor(alternative_aware_time, now, is_prev):
+                    break
+
+                # The alternative time is an ancestor of now. That does not end
+                # the search: the wall clocks between `now + offset_delta` and
+                # the start of the repeated range of a DST fold still map to the
+                # old UTC offset. Only a one-hour fold that starts at a full hour
+                # hides this, so zones such as Australia/Lord_Howe (30 minutes),
+                # Pacific/Chatham (02:45-03:44) and Antarctica/Troll (two hours)
+                # lost their second pass. Keep searching until the alternative
+                # passes the regular candidate.
+                if is_prev:
+                    passed = alternative_unaware_time <= unaware_time
+                else:
+                    passed = alternative_unaware_time >= unaware_time
+                if passed:
+                    return aware_time
 
             if _is_successor(aware_time, alternative_aware_time, is_prev):
                 return alternative_aware_time

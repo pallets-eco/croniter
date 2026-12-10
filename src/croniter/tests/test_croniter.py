@@ -1996,6 +1996,84 @@ class CroniterTest(base.TestCase):
         # 02:30 is a legitimate fire time when the expression names minute 30.
         self.assertTrue(croniter.match("0,30 * * * *", tz.localize(datetime(2019, 10, 6, 2, 30))))
 
+    def test_dst_fold_other_than_one_hour_on_the_hour(self):
+        """Repeated wall clock ranges other than one hour starting on the hour.
+
+        Lord Howe falls back by 30 minutes: 02:00 (+11:00) -> 01:30 (+10:30),
+        so 01:30-01:59 occurs twice. Chatham falls back by one hour at 03:45
+        (+13:45) -> 02:45 (+12:45), so 02:45-03:44 occurs twice. Troll falls
+        back by two hours: 03:00 (+02:00) -> 01:00 (+00:00). The second pass
+        of those wall clocks was skipped when the search for the other UTC
+        offset started before the repeated range.
+        """
+        lord_howe = zoneinfo.ZoneInfo("Australia/Lord_Howe")
+        chatham = zoneinfo.ZoneInfo("Pacific/Chatham")
+
+        it = croniter("18-33 * * * *", datetime(2021, 4, 4, 1, 56, tzinfo=lord_howe))
+        self.assertEqual(
+            [it.get_next(datetime).isoformat() for _ in range(5)],
+            [
+                "2021-04-04T01:30:00+10:30",
+                "2021-04-04T01:31:00+10:30",
+                "2021-04-04T01:32:00+10:30",
+                "2021-04-04T01:33:00+10:30",
+                "2021-04-04T02:18:00+10:30",
+            ],
+        )
+
+        # 02:45-02:59 (+12:45) is still to come at 03:37 (+13:45). The same
+        # call with "50 2 * * *" already found 02:50 (+12:45).
+        nxt = croniter("* 2 * * *", datetime(2023, 4, 2, 3, 37, tzinfo=chatham)).get_next(datetime)
+        self.assertEqual(nxt.isoformat(), "2023-04-02T02:45:00+12:45")
+
+        # 03:44 (+13:45) is four minutes before 02:48 (+12:45). The same call
+        # with "44 3 * * *" already found it.
+        prv = croniter("* 3 * * *", datetime(2023, 4, 2, 2, 48, tzinfo=chatham, fold=1)).get_prev(
+            datetime
+        )
+        self.assertEqual(prv.isoformat(), "2023-04-02T03:44:00+13:45")
+
+        # 01:40 (+00:00) comes an hour after 01:40 (+02:00).
+        troll = zoneinfo.ZoneInfo("Antarctica/Troll")
+        nxt = croniter("40 0,1 * * *", datetime(2021, 10, 31, 1, 40, tzinfo=troll)).get_next(
+            datetime
+        )
+        self.assertEqual(nxt.isoformat(), "2021-10-31T01:40:00+00:00")
+
+        forward = [
+            r.isoformat()
+            for r in croniter_range(
+                datetime(2021, 4, 4, 1, 0, tzinfo=lord_howe),
+                datetime(2021, 4, 4, 2, 30, tzinfo=lord_howe),
+                "20,32 * * * *",
+            )
+        ]
+        self.assertEqual(
+            forward,
+            [
+                "2021-04-04T01:20:00+11:00",
+                "2021-04-04T01:32:00+11:00",
+                "2021-04-04T01:32:00+10:30",
+                "2021-04-04T02:20:00+10:30",
+            ],
+        )
+
+    def test_dst_fold_other_than_one_hour_on_the_hour_pytz(self):
+        lord_howe = pytz.timezone("Australia/Lord_Howe")
+        chatham = pytz.timezone("Pacific/Chatham")
+
+        start = lord_howe.localize(datetime(2021, 4, 4, 1, 56), is_dst=True)
+        nxt = croniter("18-33 * * * *", start).get_next(datetime)
+        self.assertEqual(nxt.isoformat(), "2021-04-04T01:30:00+10:30")
+
+        start = chatham.localize(datetime(2023, 4, 2, 3, 37), is_dst=True)
+        nxt = croniter("* 2 * * *", start).get_next(datetime)
+        self.assertEqual(nxt.isoformat(), "2023-04-02T02:45:00+12:45")
+
+        start = chatham.localize(datetime(2023, 4, 2, 2, 48), is_dst=False)
+        prv = croniter("* 3 * * *", start).get_prev(datetime)
+        self.assertEqual(prv.isoformat(), "2023-04-02T03:44:00+13:45")
+
     def test_nth_wday_simple(self):
         def f(y, m, w):
             return croniter._get_nth_weekday_of_month(y, m, w)

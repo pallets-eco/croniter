@@ -4,6 +4,18 @@ Changelog
 7.0.1 (unreleased)
 ------------------
 
+Bugfixes
+~~~~~~~~
+- Fix ``get_next``, ``get_prev`` and ``croniter_range`` skipping fire times in the second
+  pass of a DST fold that is not exactly one clock hour starting on the hour. When
+  ``Australia/Lord_Howe`` falls back from 02:00 (+11:00) to 01:30 (+10:30), ``18-33 * * * *``
+  from 01:56 (+11:00) returned 02:18 (+10:30) instead of 01:30 (+10:30), and in
+  ``Pacific/Chatham`` (03:45 +13:45 -> 02:45 +12:45) ``* 2 * * *`` from 03:37 (+13:45)
+  skipped to the next day although ``50 2 * * *`` found 02:50 (+12:45). The two-hour fold
+  of ``Antarctica/Troll`` was affected as well. The search for a
+  fire time in the other UTC offset started before the repeated range and gave up at the
+  first wall clock that still belonged to the old offset; it now keeps searching until it
+  passes the regular candidate.
 
 7.0.0 (2026-11-08)
 ------------------
