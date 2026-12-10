@@ -15,7 +15,7 @@ Bugfixes
   of ``Antarctica/Troll`` was affected as well. The search for a
   fire time in the other UTC offset started before the repeated range and gave up at the
   first wall clock that still belonged to the old offset; it now keeps searching until it
-  passes the regular candidate.
+  passes the regular candidate. [#328]
 
 7.0.0 (2026-11-08)
 ------------------
