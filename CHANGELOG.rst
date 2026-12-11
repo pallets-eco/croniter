@@ -4,6 +4,13 @@ Changelog
 7.0.1 (unreleased)
 ------------------
 
+Documentation
+~~~~~~~~~~~~~
+- Correct the dates in the ``mon,fri`` example of the README. They showed the
+  Tuesday, Saturday and Tuesday that the day names produced before day-of-week
+  numbering was fixed; the example returns 2010-01-29, 2010-02-01 and
+  2010-02-05, which are the Friday, Monday and Friday the expression asks for.
+
 
 7.0.0 (2026-11-08)
 ------------------
