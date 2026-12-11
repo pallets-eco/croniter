@@ -113,6 +113,32 @@ class CroniterHashTest(CroniterHashBase):
             croniter("H(30-59)/10 * * * *", hash_id="hello").expanded[0], [30, 40, 50]
         )
 
+    def test_expand_accepts_str_hash_id(self):
+        """expand() must accept a str hash_id like the constructor and is_valid() do
+
+        The hash_id parameter is declared Optional[Union[bytes, str]] on every
+        entry point, but expand() used to pass the str through to crc32 and
+        raise a raw TypeError instead of encoding it.
+        """
+        self.assertEqual(
+            croniter.expand("H H * * *", hash_id="hello"),
+            croniter.expand("H H * * *", hash_id=b"hello"),
+        )
+        self.assertEqual(
+            croniter.expand("H H * * *", hash_id="hello")[0],
+            croniter("H H * * *", hash_id="hello").expanded,
+        )
+
+    def test_expand_rejects_invalid_hash_id_type(self):
+        """expand() must raise the library's own TypeError for bad hash_id types
+
+        The constructor says "hash_id must be bytes or UTF-8 string";
+        expand() used to leak binascii's low-level TypeError instead.
+        """
+        with self.assertRaises(TypeError) as ctx:
+            croniter.expand("H H * * *", hash_id=123)
+        self.assertEqual(str(ctx.exception), "hash_id must be bytes or UTF-8 string")
+
     def test_hash_division_offset_at_field_max(self):
         """Test a division whose hashed offset lands on the field maximum
 
