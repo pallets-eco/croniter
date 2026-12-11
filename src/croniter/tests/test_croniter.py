@@ -27,6 +27,24 @@ from croniter.tests import base
 
 
 class CroniterTest(base.TestCase):
+    def test_issue_312_iter_returns_a_generator(self):
+        base = datetime(2024, 1, 15, 10, 30)
+        c = croniter("*/15 * * * *", base)
+        it = c.iter(datetime)
+        self.assertEqual(
+            [next(it) for _ in range(3)],
+            [
+                datetime(2024, 1, 15, 10, 45),
+                datetime(2024, 1, 15, 11, 0),
+                datetime(2024, 1, 15, 11, 15),
+            ],
+        )
+        # the direction follows _is_prev, like the object's own iteration
+        c_prev = croniter("*/15 * * * *", base, is_prev=True)
+        self.assertEqual(next(c_prev.iter(datetime)), datetime(2024, 1, 15, 10, 15))
+        # arguments are forwarded, not silently dropped
+        self.assertIsInstance(next(c.iter(datetime)), datetime)
+
     def test_second_sec(self):
         base = datetime(2012, 4, 6, 13, 26, 10)
         itr = croniter("* * * * * 15,25", base)
