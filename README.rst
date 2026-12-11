@@ -471,6 +471,10 @@ This allows, for example, for an even distribution of differently-named jobs wit
     >>> itr.get_next(datetime)
     datetime.datetime(2021, 4, 10, 20, 52)
 
+``hash_id`` is also accepted by ``is_valid``, ``expand``, ``match``, ``match_range`` and
+``croniter_range``, and is required there too: a hashed expression cannot be evaluated
+without it.
+
 
 Random expressions
 ==================

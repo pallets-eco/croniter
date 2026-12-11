@@ -3,7 +3,7 @@ import unittest
 import uuid
 from datetime import datetime, timedelta
 
-from croniter import CroniterBadCronError, CroniterNotAlphaError, croniter
+from croniter import CroniterBadCronError, CroniterNotAlphaError, croniter, croniter_range
 from croniter.tests import base
 
 
@@ -262,6 +262,23 @@ class CroniterHashTest(CroniterHashBase):
         """Test an invalid divisor type raises CroniterBadCronError"""
         with self.assertRaises(CroniterBadCronError):
             croniter("* * H/0 * *", self.epoch, hash_id=self.hash_id)
+
+    def test_hash_id_in_match_and_range(self):
+        """match, match_range and croniter_range take hash_id like the constructor"""
+        definition = "H H * * *"
+        fire = croniter(definition, self.epoch, hash_id=self.hash_id).get_next(datetime)
+        self.assertEqual(fire, datetime(2020, 1, 1, 11, 10))
+        for call in (
+            lambda **kw: croniter.match(definition, fire, **kw),
+            lambda **kw: croniter.match_range(definition, fire, fire, **kw),
+            lambda **kw: list(croniter_range(self.epoch, fire, definition, **kw)),
+        ):
+            with self.assertRaises(CroniterBadCronError):
+                call()
+            self.assertTrue(call(hash_id=self.hash_id))
+        self.assertEqual(
+            list(croniter_range(self.epoch, fire, definition, hash_id=self.hash_id)), [fire]
+        )
 
 
 class CroniterWordAliasTest(CroniterHashBase):

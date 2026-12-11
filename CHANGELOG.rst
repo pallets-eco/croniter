@@ -4,6 +4,15 @@ Changelog
 7.0.1 (unreleased)
 ------------------
 
+Bugfixes
+~~~~~~~~
+- Accept ``hash_id`` in ``croniter.match``, ``croniter.match_range`` and ``croniter_range``.
+  The constructor, ``expand`` and ``is_valid`` all take it, but these three built their
+  iterator without it, so a hashed expression such as ``H H * * *`` that ``is_valid``
+  accepted and the constructor iterated raised ``CroniterBadCronError`` ("Hashed
+  definitions must include hash_id") when matched or ranged over. Calls that pass no
+  ``hash_id`` are unchanged. [@Raghuvardhan-Reddy78]
+
 
 7.0.0 (2026-11-08)
 ------------------
