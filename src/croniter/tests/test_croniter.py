@@ -27,6 +27,14 @@ from croniter.tests import base
 
 
 class CroniterTest(base.TestCase):
+    def test_issue_313_get_prev_rejects_start_time_with_expand_from_start_time(self):
+        c = croniter(
+            "*/15 * * * *", datetime(2024, 1, 15, 10, 30), expand_from_start_time=True
+        )
+        with self.assertRaises(ValueError) as ctx:
+            c.get_prev(datetime, start_time=datetime(2024, 2, 1))
+        self.assertIn("expand_from_start_time", str(ctx.exception))
+
     def test_second_sec(self):
         base = datetime(2012, 4, 6, 13, 26, 10)
         itr = croniter("* * * * * 15,25", base)
