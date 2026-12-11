@@ -1517,6 +1517,12 @@ def croniter_range(
         auto_rt = float
     if ret_type is None:
         ret_type = auto_rt
+    # The phase of a step comes from the start time, so the window edges below
+    # must not move the value the expansion reads: 00:07:00 minus a microsecond
+    # is minute 6, and `*/30` would then fire at :06 and :36 instead of :07 and
+    # :37. Keep the unshifted start for the expansion and move the iterator's
+    # current time to the shifted edge afterwards.
+    phase_start = start
     if not exclude_ends:
         ms1 = relativedelta(microseconds=1)
         if start < stop:  # Forward (normal) time order
@@ -1528,13 +1534,15 @@ def croniter_range(
     year_span = math.floor(abs(stop.year - start.year)) + 1
     ic = _croniter(
         expr_format,
-        start,
+        phase_start if expand_from_start_time else start,
         ret_type=datetime.datetime,
         day_or=day_or,
         max_years_between_matches=year_span,
         second_at_beginning=second_at_beginning,
         expand_from_start_time=expand_from_start_time,
     )
+    if expand_from_start_time and not exclude_ends:
+        ic.set_current(start)
     # define a continue (cont) condition function and step function for the main while loop
     if start < stop:  # Forward
 
