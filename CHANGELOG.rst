@@ -4,6 +4,14 @@ Changelog
 7.0.1 (unreleased)
 ------------------
 
+Bugfixes
+~~~~~~~~
+- ``croniter_range`` with ``expand_from_start_time=True`` takes the phase of a step
+  from the start of the range again. The microsecond that makes the ends inclusive
+  moved the start back to the previous minute, so ``*/30`` from 00:07 fired at :06
+  and :36 instead of :07 and :37, and the range disagreed with ``croniter`` on the
+  same start.
+
 
 7.0.0 (2026-11-08)
 ------------------

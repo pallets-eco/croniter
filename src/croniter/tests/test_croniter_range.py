@@ -49,6 +49,51 @@ class CroniterRangeTest(base.TestCase):
         self.assertNotEqual(fwd[0], stop)
         self.assertNotEqual(fwd[-1], start)
 
+    def test_expand_from_start_time_keeps_the_phase(self):
+        # The ends are made inclusive by moving them a microsecond outwards, which
+        # must not move the phase a step takes from the start of the range.
+        start = datetime(2026, 1, 1, 0, 7)
+        stop = datetime(2026, 1, 1, 2, 0)
+        self.assertEqual(
+            list(croniter_range(start, stop, "*/30 * * * *", expand_from_start_time=True)),
+            [
+                datetime(2026, 1, 1, 0, 7),
+                datetime(2026, 1, 1, 0, 37),
+                datetime(2026, 1, 1, 1, 7),
+                datetime(2026, 1, 1, 1, 37),
+            ],
+        )
+        self.assertEqual(
+            list(
+                croniter_range(
+                    start, stop, "*/30 * * * *", expand_from_start_time=True, exclude_ends=True
+                )
+            ),
+            [
+                datetime(2026, 1, 1, 0, 37),
+                datetime(2026, 1, 1, 1, 7),
+                datetime(2026, 1, 1, 1, 37),
+            ],
+        )
+        # Reverse order takes the phase from its own start, here 02:07.
+        self.assertEqual(
+            list(
+                croniter_range(
+                    datetime(2026, 1, 1, 2, 7),
+                    datetime(2026, 1, 1, 0, 0),
+                    "*/30 * * * *",
+                    expand_from_start_time=True,
+                )
+            ),
+            [
+                datetime(2026, 1, 1, 2, 7),
+                datetime(2026, 1, 1, 1, 37),
+                datetime(2026, 1, 1, 1, 7),
+                datetime(2026, 1, 1, 0, 37),
+                datetime(2026, 1, 1, 0, 7),
+            ],
+        )
+
     def test_1month_step(self):
         start = datetime(1982, 1, 1)
         stop = datetime(1983, 12, 31)
