@@ -207,6 +207,31 @@ class CroniterTest(base.TestCase):
         self.assertEqual(n3.day, 29)
         self.assertEqual(n3.year, 2010)
 
+    def test_nth_weekday_numeric_range(self):
+        # Numeric weekday ranges with '#' must parse exactly like the equivalent
+        # name ranges: digits and names are interchangeable everywhere else
+        # ('1-3' == 'mon-wed', '7' == 'sun'), but '1-3#2' used to be rejected
+        # with CroniterNotAlphaError while 'mon-wed#2' worked.
+        self.assertEqual(
+            croniter.expand("0 0 * * 1-3#2"),
+            croniter.expand("0 0 * * mon-wed#2"),
+        )
+        self.assertEqual(
+            croniter.expand("0 0 * * 0-6#2"),
+            croniter.expand("0 0 * * sun-sat#2"),
+        )
+        self.assertTrue(croniter.is_valid("0 0 * * 1-3#2"))
+        self.assertFalse(croniter.is_valid("0 0 * * 1-9#2"))
+
+        base = datetime(2010, 2, 25)
+        itr = croniter("0 0 * * 1-3#2", base, ret_type=datetime)
+        n1 = itr.get_next()
+        self.assertEqual((n1.month, n1.day), (3, 8))  # 2nd Monday of March 2010
+        n2 = itr.get_next()
+        self.assertEqual((n2.month, n2.day), (3, 9))  # 2nd Tuesday of March 2010
+        n3 = itr.get_next()
+        self.assertEqual((n3.month, n3.day), (3, 10))  # 2nd Wednesday of March 2010
+
     def test_weekday_day_or_with_impossible_day_of_month(self):
         # A day-of-month that never occurs in the given month does not
         # invalidate the expression -- the day-of-week half of the union
