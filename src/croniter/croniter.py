@@ -504,7 +504,23 @@ class croniter:
         nth_weekday_of_month = self.nth_weekday_of_month.copy()
 
         # exception to support day of month and day of week as defined in cron
-        if (expanded[DAY_FIELD][0] != "*" and expanded[DOW_FIELD][0] != "*") and self._day_or:
+        #
+        # The union split below is only valid while both day fields are clean
+        # operands. '#' and 'W' are not carried by the DAY/DOW fields but by
+        # nth_weekday_of_month and self.nearest_weekday, so blanking either
+        # field leaves that side free of the other restriction: the union then
+        # fires it outright and silently drops the sibling field -- '0 0 2w * 3'
+        # fired on the 2w day whatever the weekday, '0 0 13 * fri#2' fired on
+        # every 2nd Friday whatever the day of month. Such combinations are
+        # intersections, the semantics test_issue_k33 pins down (#249), so keep
+        # them out of the split entirely and let the single _calc below
+        # intersect both restrictions.
+        if (
+            (expanded[DAY_FIELD][0] != "*" and expanded[DOW_FIELD][0] != "*")
+            and self._day_or
+            and not nth_weekday_of_month
+            and not self.nearest_weekday
+        ):
             # If requested, handle a bug in vixie cron/ISC cron where day_of_month and
             # day_of_week form an intersection (AND) instead of a union (OR) if either
             # field is an asterisk or starts with an asterisk (https://crontab.guru/cron-bug.html)
@@ -521,22 +537,11 @@ class croniter:
                 # that has no 31st, say -- contributes no dates rather than ruling
                 # out the expression, so the other side must still be able to
                 # match. Only both sides failing means there is no such date.
-                #
-                # That only holds while each side is a clean operand. '#' and 'W'
-                # are not carried by the DAY/DOW fields but by nth_weekday_of_month
-                # and self.nearest_weekday, so blanking the fields above does not
-                # remove them and each side stays an intersection (the semantics
-                # test_issue_k33 pins down). Swallowing a failure there would drop
-                # the other field from the schedule instead, so let it propagate.
-                clean_split = not nth_weekday_of_month and not self.nearest_weekday
-
                 bak = expanded[DOW_FIELD]
                 expanded[DOW_FIELD] = ["*"]
                 try:
                     t1 = self._calc(current, expanded, nth_weekday_of_month, is_prev)
                 except CroniterBadDateError:
-                    if not clean_split:
-                        raise
                     t1 = None
                 expanded[DOW_FIELD] = bak
                 expanded[DAY_FIELD] = ["*"]
@@ -544,8 +549,6 @@ class croniter:
                 try:
                     t2 = self._calc(current, expanded, nth_weekday_of_month, is_prev)
                 except CroniterBadDateError:
-                    if not clean_split:
-                        raise
                     t2 = None
 
                 if t1 is None:

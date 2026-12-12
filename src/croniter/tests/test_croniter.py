@@ -259,6 +259,30 @@ class CroniterTest(base.TestCase):
         with self.assertRaises(CroniterBadDateError):
             itr.get_next(datetime)
 
+    def test_nearest_weekday_with_restricted_day_of_week_is_intersection(self):
+        # The union split is only clean while both day fields are plain
+        # operands, so a satisfiable 'W' combination must intersect, as the
+        # unsatisfiable ones already raise. '2w' in February 2025 is Monday
+        # the 3rd, which is no Wednesday, so the first '2w' Wednesday is
+        # April the 2nd; firing on Monday the 3rd would drop the
+        # day-of-week restriction outright.
+        itr = croniter("0 0 2w * 3", datetime(2025, 2, 1))
+        self.assertEqual(itr.get_next(datetime), datetime(2025, 4, 2))
+        itr = croniter("0 0 2w * 3", datetime(2025, 5, 1))
+        self.assertEqual(itr.get_prev(datetime), datetime(2025, 4, 2))
+
+    def test_nth_weekday_with_restricted_day_of_month_is_intersection(self):
+        # Same intersection for '#' with a restricted day-of-month: the 13th
+        # that is also the 2nd Friday. The 2nd Friday of January alone must
+        # not fire just because the day-of-month side was dropped from the
+        # union; Friday 2026-02-13 is the first day satisfying both.
+        itr = croniter("0 0 13 * fri#2", datetime(2026, 1, 1))
+        self.assertEqual(itr.get_next(datetime), datetime(2026, 2, 13))
+        self.assertEqual(itr.get_next(datetime), datetime(2026, 3, 13))
+        self.assertEqual(itr.get_next(datetime), datetime(2026, 11, 13))
+        itr = croniter("0 0 13 * fri#2", datetime(2026, 12, 1))
+        self.assertEqual(itr.get_prev(datetime), datetime(2026, 11, 13))
+
     def test_both_union_sides_unsatisfiable_reports_direction(self):
         # A year field can rule out both halves at once. The error names the
         # direction that was searched.

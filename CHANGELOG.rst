@@ -4,6 +4,19 @@ Changelog
 7.0.1 (unreleased)
 ------------------
 
+Bugfixes
+~~~~~~~~
+- Keep the intersection semantics of the ``W`` (nearest weekday) and ``#`` (nth
+  day of week) day forms when the other day field is restricted. The ``day_or``
+  union split blanks one day field at a time, but ``W`` and ``#`` are carried
+  beside the DAY/DOW fields, so the blanked side ran without the sibling
+  restriction and the union fired it outright: ``0 0 2w * 3`` fired on Monday
+  2025-02-03 instead of Wednesday 2025-04-02, and ``0 0 13 * fri#2`` fired on
+  the 2nd Friday of January 2026 instead of Friday 2026-02-13. Unsatisfiable
+  combinations already raised ``CroniterBadDateError``, so only the satisfiable
+  ones were wrong. Such combinations now always intersect, the semantics
+  ``test_issue_k33`` pins down, and the README documents them. [#249, @abhijeet117]
+
 
 7.0.0 (2026-11-08)
 ------------------
