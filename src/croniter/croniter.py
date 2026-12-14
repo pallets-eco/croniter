@@ -1114,7 +1114,12 @@ class croniter:
                 if m:
                     # early abort if low/high are out of bounds
                     (low, high, step) = m.group(1), m.group(2), m.group(4) or 1
-                    if field_index == DAY_FIELD and high == "l":
+                    # A day-of-month "{start}-l" is rewritten to "{start}-31" here, so
+                    # at day 31 its two bounds collide although no equal range was
+                    # written. Remember that, the way "{start}/{step}" is remembered
+                    # below, so the widening further down leaves the token alone.
+                    high_is_last_day = field_index == DAY_FIELD and high == "l"
+                    if high_is_last_day:
                         high = "31"
 
                     if not only_int_re.search(low):
@@ -1167,7 +1172,11 @@ class croniter:
                     # high``. Only the collision is a false equal range: a token whose
                     # step merely overshoots its range -- "50-51/15" -- still describes
                     # a cycle, and re-basing must stay free to supply its phase.
-                    start_at_field_max = start_with_step and low == high
+                    #
+                    # The day-of-month "{start}-l" rewrite above collides the same way,
+                    # and is kept apart here for the same reason: "31-l" is the 31st,
+                    # not every day of the month.
+                    start_at_field_max = (start_with_step or high_is_last_day) and low == high
 
                     # An equal range that was *written* as one -- "Jan-Jan", "Sun-Sun"
                     # -- means the whole cycle, so widen it to the field's own bounds
@@ -1176,12 +1185,13 @@ class croniter:
                     # "1-1/3" and "*/3" are the same expression, and both now take the
                     # phase of their cycle from ``start_time``.
                     #
-                    # ``start_with_step`` is load-bearing: "{start}/{step}" normalizes
-                    # to "{start}-{max}/{step}", so at the field maximum its bounds
-                    # collide without the user having written an equal range at all.
-                    # That is #246's bug, and widening "59/15" back to the whole field
-                    # here would reintroduce it.
-                    if low == high and not start_with_step:
+                    # ``start_with_step`` and ``high_is_last_day`` are load-bearing:
+                    # "{start}/{step}" normalizes to "{start}-{max}/{step}" and a
+                    # day-of-month "{start}-l" to "{start}-31", so at the field maximum
+                    # the bounds of either collide without the user having written an
+                    # equal range at all. That is #246's bug, and widening "59/15" or
+                    # "31-l" back to the whole field here would reintroduce it.
+                    if low == high and not start_with_step and not high_is_last_day:
                         low, high = cls.RANGES[field_index]
 
                     # ``from_timestamp`` re-bases the start of a *cycle* on the start

@@ -4,6 +4,14 @@ Changelog
 7.0.1 (unreleased)
 ------------------
 
+Bugfixes
+~~~~~~~~
+- Fix a day-of-month range whose upper bound is ``L`` being read as the whole field when
+  it starts on the 31st. ``L`` is rewritten to ``31`` before the bounds are compared, so
+  ``31-L`` collided into an equal range, which croniter expands to the whole cycle:
+  ``0 0 31-L * *`` fired every day instead of on the 31st, and ``31-L/2`` every second
+  day. Other starts, such as ``29-L``, were never affected. [@Raghuvardhan-Reddy78]
+
 
 7.0.0 (2026-11-08)
 ------------------
