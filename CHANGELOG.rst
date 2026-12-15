@@ -16,6 +16,10 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Reject an expression that is not a string with ``CroniterBadTypeRangeError``, a
+  ``TypeError``, instead of failing inside the parser with an ``AttributeError`` or
+  ``TypeError``. ``croniter.is_valid()`` now returns ``False`` for such an expression
+  instead of raising. [@rahul05ranjan]
 - Fix a day-of-month range whose upper bound is ``L`` being read as the whole field when
   it starts on the 31st. ``L`` is rewritten to ``31`` before the bounds are compared, so
   ``31-L`` collided into an equal range, which croniter expands to the whole cycle:
