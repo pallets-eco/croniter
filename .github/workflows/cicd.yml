@@ -29,26 +29,27 @@ jobs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .tox
-        key: test-code-QA-${{ runner.os }}-${{ matrix.python }}-toxQA-${{ hashFiles('**/pyproject.toml') }}
+        key: test-code-QA-${{ runner.os }}-${{ matrix.python-version }}-toxQA-${{ hashFiles('**/pyproject.toml') }}
     - name: Cache uv
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/uv
-        key: test-code-QA-${{ runner.os }}-${{ matrix.python }}-uvQA-${{ hashFiles('**/pyproject.toml') }}
-    - name: Install uv and tox
+        key: test-code-QA-${{ runner.os }}-${{ matrix.python-version }}-uvQA-${{ hashFiles('**/pyproject.toml') }}
+    - name: Install uv
       shell: sh
       run: |
         curl -LsSf https://astral.sh/uv/install.sh | sh
-        uv tool install tox
     - name: formatters check
-      run: tox -e lint,mypy,fmt
+      env:
+        PYTHON_VERSION: ${{ matrix.python-version }}
+      run: uvx --python "$PYTHON_VERSION" tox -e lint,mypy,fmt
 
   test-py3:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -57,19 +58,20 @@ jobs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .tox
-        key: test-py3-${{ runner.os }}-${{ matrix.python }}-tox-${{ hashFiles('**/pyproject.toml') }}
+        key: test-py3-${{ runner.os }}-${{ matrix.python-version }}-tox-${{ hashFiles('**/pyproject.toml') }}
     - name: Cache uv
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/uv
-        key: test-py3-${{ runner.os }}-${{ matrix.python }}-uvQA-${{ hashFiles('**/pyproject.toml') }}
-    - name: Install uv and tox
+        key: test-py3-${{ runner.os }}-${{ matrix.python-version }}-uvQA-${{ hashFiles('**/pyproject.toml') }}
+    - name: Install uv
       shell: sh
       run: |
         curl -LsSf https://astral.sh/uv/install.sh | sh
-        uv tool install tox
     - name: run tests with coverage
-      run: tox -e cov
+      env:
+        PYTHON_VERSION: ${{ matrix.python-version }}
+      run: uvx --python "$PYTHON_VERSION" tox -e cov
 
   test-32bits:
     runs-on: ubuntu-latest
