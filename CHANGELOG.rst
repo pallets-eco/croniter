@@ -1,7 +1,7 @@
 Changelog
 ==============
 
-8.0.0 (unreleased)
+8.0.0 (2026-12-15)
 ------------------
 
 This is a major release. Each change below is a bug fix that makes croniter do what
