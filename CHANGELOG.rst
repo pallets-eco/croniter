@@ -68,7 +68,14 @@ just match what they say. Look for them in your code, configuration and stored d
   caught ``ValueError`` keeps working; code that caught ``OverflowError`` must catch
   ``CroniterBadDateError`` instead (#301).
 - ``croniter.expand()`` with a ``hash_id`` that is neither ``bytes`` nor ``str``,
-  ``bytearray`` included, raises ``TypeError`` (#315).
+  ``bytearray`` included, raises ``TypeError`` (#319).
+- A ``start_time`` that is neither a ``datetime`` nor an ``int`` or ``float``
+  timestamp, such as a ``date`` or a string, raises ``CroniterBadTypeRangeError``, a
+  ``TypeError``, when the ``croniter`` is built or ``set_current()`` is called. It
+  used to fail only at the first ``get_next()`` or ``get_prev()`` (#324).
+- ``get_prev()`` with a ``start_time`` on an instance built with
+  ``expand_from_start_time=True`` raises ``ValueError``, as ``get_next()`` already did,
+  instead of iterating from the new start with the old phase (#315).
 - ``croniter.iter()`` returns the generator of fire times instead of a method, so code
   that called its result, as in ``c.iter()()``, must drop the second call (#314).
 
@@ -95,6 +102,17 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Validate ``start_time`` when it is set: the constructor, ``set_current()``,
+  ``get_next(start_time=...)``, ``get_prev(start_time=...)`` and ``match_range()``
+  raise ``CroniterBadTypeRangeError`` for anything that is not a ``datetime`` or an
+  ``int`` or ``float`` timestamp. A ``date`` or a string used to be stored as is and
+  fail much later, at the first ``get_next()``, with ``TypeError: 'datetime.date'
+  object cannot be interpreted as an integer``. ``None`` keeps its meaning. (#322)
+  [@rahul05ranjan]
+- Reject a ``start_time`` argument to ``get_prev()`` on an instance built with
+  ``expand_from_start_time=True``, as ``get_next()`` already did. The expansion is
+  phased on the constructor's start time, so iterating backwards from another start
+  silently mixed the two. (#313) [@rahul05ranjan]
 - Fix ``croniter_range`` deciding both its direction and its stop condition from
   wall-clock readings rather than instants. Comparing two aware datetimes that
   share a ``tzinfo`` ignores that ``tzinfo`` and compares the base datetimes, and
