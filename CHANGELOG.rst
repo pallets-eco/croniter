@@ -27,6 +27,8 @@ just match what they say. Look for them in your code, configuration and stored d
   ``0 23-3/2 * * *`` fires at 23:00, 01:00 and 03:00 instead of 23:00 and 02:00, and
   ``11-2/3`` in the month field means November and February (#268).
 - ``31-L`` in the day-of-month field means the 31st, not every day (#334).
+- A day-of-month list of 30 days plus ``L`` no longer counts as every day:
+  ``0 0 2-31,L * *`` no longer fires on the 1st (#304).
 - An equal year range such as ``2026-2026`` means that one year, not every year (#326).
 - In time zones whose DST fold is not one hour starting on the hour, such as
   ``Australia/Lord_Howe``, ``Pacific/Chatham`` and ``Antarctica/Troll``, fire times
@@ -79,6 +81,10 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Fix a day-of-month list of 30 days plus ``L`` being collapsed to ``*``. ``L``
+  was counted as one of the 31 day values, so ``0 0 2-31,L * *`` fired on the
+  1st of every month and ``0 0 1-29,31,L * *`` on the 30th of 31-day months.
+  [@Raghuvardhan-Reddy78]
 - Reject a day-of-week literal mixed with an nth or last entry for the same weekday
   (``5,5#3``, ``5,L5``) with ``CroniterUnsupportedSyntaxError``, as ``5,6#3`` already
   is. The literal was dropped, so ``5,5#3`` fired on the 3rd Friday only instead of

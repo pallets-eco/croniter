@@ -1403,7 +1403,9 @@ class croniter:
 
             res = set(res)
             res = sorted(res, key=lambda i: f"{i:02}" if isinstance(i, int) else i)
-            if len(res) == cls.LEN_MEANS_ALL[field_index]:
+            # "l" is not one of the field's values, so it must not count towards
+            # them: "2-31,L" has 31 entries but does not cover day 1.
+            if len(res) == cls.LEN_MEANS_ALL[field_index] and "l" not in res:
                 # A step like "*/5" contains "*" but is a restricted field, not the
                 # unconstrained wildcard.
                 if (field_index == DAY_FIELD and expressions[DOW_FIELD] != "*") or (
