@@ -381,6 +381,22 @@ class CroniterTest(base.TestCase):
         itr = croniter("0 0 13 * fri#2", datetime(2026, 12, 1))
         self.assertEqual(itr.get_prev(datetime), datetime(2026, 11, 13))
 
+    def test_last_weekday_with_restricted_day_of_month_is_intersection(self):
+        # 'L' is carried by nth_weekday_of_month like '#', so it intersects
+        # with a restricted day-of-month too. The last Friday of January 2026
+        # is the 30th, so the first last Friday on the 25th to the 27th is
+        # February the 27th; a union would fire on January the 25th.
+        itr = croniter("0 0 25-27 * L5", datetime(2026, 1, 1))
+        self.assertEqual(itr.get_next(datetime), datetime(2026, 2, 27))
+        self.assertEqual(itr.get_next(datetime), datetime(2026, 3, 27))
+        self.assertEqual(itr.get_next(datetime), datetime(2026, 6, 26))
+        itr = croniter("0 0 25-27 * L5", datetime(2026, 9, 1))
+        self.assertEqual(itr.get_prev(datetime), datetime(2026, 6, 26))
+        # A last weekday never falls in the first week, so this never fires.
+        itr = croniter("0 0 1-7 * L5", datetime(2026, 1, 1))
+        with self.assertRaises(CroniterBadDateError):
+            itr.get_next(datetime)
+
     def test_both_union_sides_unsatisfiable_reports_direction(self):
         # A year field can rule out both halves at once. The error names the
         # direction that was searched.

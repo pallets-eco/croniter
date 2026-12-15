@@ -83,9 +83,9 @@ entries. Default option is the cron behaviour, which connects those
 values using **OR**. If the switch is set to False, the values are connected
 using **AND**. This behaves like fcron and enables you to e.g. define a job that
 executes each 2nd Friday of a month by setting the days of month and the
-weekday. The ``W`` (nearest weekday) and ``#`` (nth day of week) day forms are
-exempt: they always **intersect** with the other restricted day field, whatever
-``day_or`` is.
+weekday. The ``W`` (nearest weekday), ``#`` (nth day of week) and ``L`` (last
+day of week, as in ``L5``) day forms are exempt: they always **intersect** with
+the other restricted day field, whatever ``day_or`` is.
 ::
 
     >>> def get_next(self, ret_type=float)
@@ -213,14 +213,17 @@ by combining a day range with a weekday::
     >>> print(iter.get_next(datetime))   # 2024-11-05 01:01:00
 
 The special day forms intersect either way: ``W`` (nearest weekday, as in
-``15w``) and ``#`` (nth day of week, as in ``fri#2``) always combine with a
-restricted sibling day field using **AND**, whatever ``day_or`` is. An
-impossible combination raises ``CroniterBadDateError`` instead of firing the
-sides separately::
+``15w``), ``#`` (nth day of week, as in ``fri#2``) and ``L`` (last day of week,
+as in ``L5``) always combine with a restricted sibling day field using **AND**,
+whatever ``day_or`` is. An impossible combination, such as ``0 0 1-7 * L5``,
+raises ``CroniterBadDateError`` instead of firing the sides separately::
 
     >>> # nearest weekday to the 2nd, only when it is a Wednesday
     >>> iter = croniter('0 0 2w * 3', datetime(2025, 2, 1))
     >>> print(iter.get_next(datetime))   # 2025-04-02 00:00:00
+    >>> # last Friday of the month, only when it falls on the 25th to the 27th
+    >>> iter = croniter('0 0 25-27 * L5', datetime(2026, 1, 1))
+    >>> print(iter.get_next(datetime))   # 2026-02-27 00:00:00
 
 Vixie cron bug compatibility
 ----------------------------

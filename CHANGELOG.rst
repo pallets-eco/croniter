@@ -4,6 +4,13 @@ Changelog
 8.0.1 (unreleased)
 ------------------
 
+Documentation
+~~~~~~~~~~~~~
+- Document that the ``L`` (last day of week) form, as in ``L5``, intersects with a
+  restricted day-of-month field like ``W`` and ``#`` do, whatever ``day_or`` is:
+  ``0 0 25-27 * L5`` fires on a last Friday that falls on the 25th to the 27th, and
+  ``0 0 1-7 * L5`` raises ``CroniterBadDateError``. The README listed only ``W`` and
+  ``#`` as exempt from the ``day_or`` union. Tests now pin this behaviour.
 
 8.0.0 (2026-12-15)
 ------------------
