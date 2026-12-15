@@ -4,6 +4,7 @@ import calendar
 import copy
 import datetime
 import math
+import numbers
 import platform
 import random
 import re
@@ -369,10 +370,6 @@ class croniter:
             raise CroniterNotAlphaError(f"[{' '.join(expressions)}] is not acceptable")
 
     def get_next(self, ret_type=None, start_time=None, update_current=True):
-        if start_time and self._expand_from_start_time:
-            raise ValueError(
-                "start_time is not supported when using expand_from_start_time = True."
-            )
         return self._get_next(
             ret_type=ret_type, start_time=start_time, is_prev=False, update_current=update_current
         )
@@ -395,7 +392,11 @@ class croniter:
             if isinstance(start_time, datetime.datetime):
                 self.tzinfo = start_time.tzinfo
                 start_time = self.datetime_to_timestamp(start_time)
-
+            elif not isinstance(start_time, numbers.Real):
+                raise CroniterBadTypeRangeError(
+                    "start_time must be a datetime or a UNIX timestamp (a real number), "
+                    f"not {type(start_time).__name__!r}"
+                )
             self.start_time = start_time
             self.dst_start_time = start_time
             self.cur = start_time
@@ -429,6 +430,12 @@ class croniter:
     _timestamp_to_datetime = timestamp_to_datetime  # retrocompat
 
     def _get_next(self, ret_type=None, start_time=None, is_prev=None, update_current=None):
+        # The expansion is computed once, from the start time given at construction;
+        # a new start_time here would iterate from an anchor out of phase with it.
+        if start_time and self._expand_from_start_time:
+            raise ValueError(
+                "start_time is not supported when using expand_from_start_time = True."
+            )
         if update_current is None:
             update_current = True
         self.set_current(start_time, force=True)
