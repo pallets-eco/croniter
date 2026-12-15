@@ -34,6 +34,12 @@ class CroniterTest(base.TestCase):
         with self.assertRaises(ValueError) as ctx:
             c.get_prev(datetime, start_time=datetime(2024, 2, 1))
         self.assertIn("expand_from_start_time", str(ctx.exception))
+        # The generators share the guard: it fires on their first step.
+        for gen in (c.all_next, c.all_prev):
+            with self.assertRaises(ValueError):
+                next(gen(datetime, start_time=datetime(2024, 2, 1)))
+        # Without a start_time, iteration is unaffected.
+        self.assertEqual(c.get_next(datetime), datetime(2024, 1, 15, 10, 45))
 
     def test_second_sec(self):
         base = datetime(2012, 4, 6, 13, 26, 10)
