@@ -2,7 +2,7 @@
 
 import unittest
 import zoneinfo
-from datetime import datetime
+from datetime import date, datetime
 
 import pytz
 
@@ -272,6 +272,17 @@ class CroniterRangeTest(base.TestCase):
                 datetime(2024, 1, 1, 0, 37),
                 datetime(2024, 1, 1, 0, 52),
             ],
+        )
+
+    def test_expand_from_start_time_with_date_bounds(self):
+        # A date start is not a datetime until the nudge makes it one, so the
+        # expansion takes the midnight of the requested day.
+        start, stop = date(2024, 1, 1), date(2024, 1, 2)
+        expected = [datetime(2024, 1, 1, h) for h in (0, 5, 10, 15, 20)] + [datetime(2024, 1, 2)]
+        self.assertEqual(list(croniter_range(start, stop, "0 */5 * * *")), expected)
+        self.assertEqual(
+            list(croniter_range(start, stop, "0 */5 * * *", expand_from_start_time=True)),
+            expected,
         )
 
     def test_year_range(self):
