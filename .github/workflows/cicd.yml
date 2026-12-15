@@ -42,7 +42,7 @@ jobs:
     - name: formatters check
       env:
         PYTHON_VERSION: ${{ matrix.python-version }}
-      run: uvx --python "$PYTHON_VERSION" tox -e lint,mypy,fmt
+      run: uvx --python "$PYTHON_VERSION" tox -e lint-check,mypy,fmt-check
 
   test-py3:
     runs-on: ubuntu-latest

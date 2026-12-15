@@ -48,9 +48,7 @@ class CroniterTest(base.TestCase):
         self.assertIsInstance(next(c.iter(datetime)), datetime)
 
     def test_issue_313_get_prev_rejects_start_time_with_expand_from_start_time(self):
-        c = croniter(
-            "*/15 * * * *", datetime(2024, 1, 15, 10, 30), expand_from_start_time=True
-        )
+        c = croniter("*/15 * * * *", datetime(2024, 1, 15, 10, 30), expand_from_start_time=True)
         with self.assertRaises(ValueError) as ctx:
             c.get_prev(datetime, start_time=datetime(2024, 2, 1))
         self.assertIn("expand_from_start_time", str(ctx.exception))
@@ -1506,6 +1504,7 @@ class CroniterTest(base.TestCase):
         with self.assertRaises(CroniterBadTypeRangeError):
             it.set_current("2026-03-01", force=True)
         it.set_current(None, force=True)  # None is a no-op
+
         # Numeric types registered with the numbers ABCs but not subclassing
         # int/float, such as numpy.int64, are timestamps too.
         class Timestamp:
@@ -1525,7 +1524,6 @@ class CroniterTest(base.TestCase):
             with self.assertRaises(CroniterBadTypeRangeError):
                 croniter.expand(bad)
             self.assertFalse(croniter.is_valid(bad), bad)
-
 
     def test_is_valid_strict(self):
         # Feb 31 - never exists
@@ -2867,7 +2865,11 @@ class CroniterTest(base.TestCase):
         # not silently rewritten to 1 like the 5-field form was before #9
         self.assertRaises(CroniterBadCronError, croniter, "0 0 0 * * *", datetime(2024, 3, 10))
         self.assertRaises(
-            CroniterBadCronError, croniter, "0 0 0 0 * *", datetime(2024, 3, 10), second_at_beginning=True
+            CroniterBadCronError,
+            croniter,
+            "0 0 0 0 * *",
+            datetime(2024, 3, 10),
+            second_at_beginning=True,
         )
         self.assertRaises(CroniterBadCronError, croniter, "0 0 0 0 * * *", datetime(2024, 3, 10))
         self.assertFalse(croniter.is_valid("0 0 0 * * *"))
@@ -3552,7 +3554,9 @@ class CroniterTest(base.TestCase):
             ]
 
         # Without the flag the hash supplies the phase, exactly as before.
-        self.assertEqual(croniter("H/15 * * * *", start, hash_id="xyz").expanded[0], [6, 21, 36, 51])
+        self.assertEqual(
+            croniter("H/15 * * * *", start, hash_id="xyz").expanded[0], [6, 21, 36, 51]
+        )
         # With it, H/15 and R/15 behave like */15 -- the start time supplies the phase.
         self.assertEqual(efst("*/15 * * * *", 0), [2, 17, 32, 47])
         self.assertEqual(efst("H/15 * * * *", 0, hash_id="xyz"), [2, 17, 32, 47])
@@ -3562,9 +3566,7 @@ class CroniterTest(base.TestCase):
         self.assertEqual(efst("0 0 H/7 * *", 2, hash_id="xyz"), efst("0 0 */7 * *", 2))
         self.assertEqual(efst("0 0 1 H/5 *", 3, hash_id="xyz"), efst("0 0 1 */5 *", 3))
         # A hashed range keeps its declared bounds, not the hashed offset.
-        self.assertEqual(
-            efst("H(10-50)/7 * * * *", 0, hash_id="xyz"), efst("10-50/7 * * * *", 0)
-        )
+        self.assertEqual(efst("H(10-50)/7 * * * *", 0, hash_id="xyz"), efst("10-50/7 * * * *", 0))
 
     def test_expand_from_start_time_never_leaves_the_declared_range(self):
         """Property sweep: a re-based expansion may never fall outside its bounds.

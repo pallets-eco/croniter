@@ -386,12 +386,14 @@ class croniter:
         self.cur = 0.0
         self.set_current(start_time, force=True)
 
-        self.expanded, self.nth_weekday_of_month, self.expressions, self.nearest_weekday = self._expand(
-            expr_format,
-            hash_id=hash_id,
-            from_timestamp=self.dst_start_time if self._expand_from_start_time else None,
-            from_timestamp_tz=self.tzinfo if self._expand_from_start_time else None,
-            second_at_beginning=second_at_beginning,
+        self.expanded, self.nth_weekday_of_month, self.expressions, self.nearest_weekday = (
+            self._expand(
+                expr_format,
+                hash_id=hash_id,
+                from_timestamp=self.dst_start_time if self._expand_from_start_time else None,
+                from_timestamp_tz=self.tzinfo if self._expand_from_start_time else None,
+                second_at_beginning=second_at_beginning,
+            )
         )
         self.fields = CRON_FIELDS[len(self.expanded)]
         self._is_prev = is_prev
@@ -779,9 +781,7 @@ class croniter:
 
             if not candidates:
                 if is_prev:
-                    d = (d - datetime.timedelta(days=d.day)).replace(
-                        hour=23, minute=59, second=59
-                    )
+                    d = (d - datetime.timedelta(days=d.day)).replace(hour=23, minute=59, second=59)
                 else:
                     days = _last_day_of_month(year, month)
                     d = (d + datetime.timedelta(days=(days - d.day + 1))).replace(
@@ -797,9 +797,7 @@ class croniter:
                         hour=23, minute=59, second=59
                     )
                 else:
-                    d = (d + datetime.timedelta(days=diff_day)).replace(
-                        hour=0, minute=0, second=0
-                    )
+                    d = (d + datetime.timedelta(days=diff_day)).replace(hour=0, minute=0, second=0)
                 return True, d
             return False, d
 
@@ -813,9 +811,7 @@ class croniter:
 
             if not candidates:
                 if is_prev:
-                    d = (d - datetime.timedelta(days=d.day)).replace(
-                        hour=23, minute=59, second=59
-                    )
+                    d = (d - datetime.timedelta(days=d.day)).replace(hour=23, minute=59, second=59)
                 else:
                     days = _last_day_of_month(year, month)
                     d = (d + datetime.timedelta(days=(days - d.day + 1))).replace(
@@ -831,9 +827,7 @@ class croniter:
                         hour=23, minute=59, second=59
                     )
                 else:
-                    d = (d + datetime.timedelta(days=diff_day)).replace(
-                        hour=0, minute=0, second=0
-                    )
+                    d = (d + datetime.timedelta(days=diff_day)).replace(hour=0, minute=0, second=0)
                 return True, d
             return False, d
 
@@ -844,13 +838,9 @@ class croniter:
                 diff_hour = nearest_diff_method(d.hour, expanded[HOUR_FIELD], 24)
                 if diff_hour is not None and diff_hour != 0:
                     if is_prev:
-                        d = (d + datetime.timedelta(hours=diff_hour)).replace(
-                            minute=59, second=59
-                        )
+                        d = (d + datetime.timedelta(hours=diff_hour)).replace(minute=59, second=59)
                     else:
-                        d = (d + datetime.timedelta(hours=diff_hour)).replace(
-                            minute=0, second=0
-                        )
+                        d = (d + datetime.timedelta(hours=diff_hour)).replace(minute=0, second=0)
                     return True, d
             return False, d
 
@@ -1083,23 +1073,39 @@ class croniter:
             # 6fields second repeat form or 7 fields year form
             # but still let conversion happen if day field is shifted
             (field_index in [DAY_FIELD, MONTH_FIELD] and len_expressions == UNIX_CRON_LEN)
-            or (
-                field_index in [DAY_FIELD, MONTH_FIELD]
-                and len_expressions == SECOND_CRON_LEN
-            )
-            or (
-                field_index in [DAY_FIELD, MONTH_FIELD]
-                and len_expressions == YEAR_CRON_LEN
-            )
+            or (field_index in [DAY_FIELD, MONTH_FIELD] and len_expressions == SECOND_CRON_LEN)
+            or (field_index in [DAY_FIELD, MONTH_FIELD] and len_expressions == YEAR_CRON_LEN)
         ):
             val = cls.LOWMAP[field_index][val]
         return val
 
     # Maximum days in each month (non-leap year for Feb)
-    DAYS_IN_MONTH = {1: 31, 2: 28, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31}
+    DAYS_IN_MONTH = {
+        1: 31,
+        2: 28,
+        3: 31,
+        4: 30,
+        5: 31,
+        6: 30,
+        7: 31,
+        8: 31,
+        9: 30,
+        10: 31,
+        11: 30,
+        12: 31,
+    }
 
     @classmethod
-    def _expand(cls, expr_format, hash_id=None, second_at_beginning=False, from_timestamp=None, from_timestamp_tz=None, strict=False, strict_year=None):
+    def _expand(
+        cls,
+        expr_format,
+        hash_id=None,
+        second_at_beginning=False,
+        from_timestamp=None,
+        from_timestamp_tz=None,
+        strict=False,
+        strict_year=None,
+    ):
         if not isinstance(expr_format, str):
             raise CroniterBadTypeRangeError(
                 f"expr_format must be a str, not {type(expr_format).__name__!r}"
@@ -1618,14 +1624,28 @@ class croniter:
         raise ValueError(f"Can't get current date number for field index {field_index}")
 
     @classmethod
-    def is_valid(cls, expression, hash_id=None, encoding="UTF-8", second_at_beginning=False, strict=False, strict_year=None):
+    def is_valid(
+        cls,
+        expression,
+        hash_id=None,
+        encoding="UTF-8",
+        second_at_beginning=False,
+        strict=False,
+        strict_year=None,
+    ):
         if hash_id is not None:
             if not isinstance(hash_id, (bytes, str)):
                 raise TypeError("hash_id must be bytes or UTF-8 string")
             if not isinstance(hash_id, bytes):
                 hash_id = hash_id.encode(encoding)
         try:
-            cls.expand(expression, hash_id=hash_id, second_at_beginning=second_at_beginning, strict=strict, strict_year=strict_year)
+            cls.expand(
+                expression,
+                hash_id=hash_id,
+                second_at_beginning=second_at_beginning,
+                strict=strict,
+                strict_year=strict_year,
+            )
         except (CroniterError, CroniterBadTypeRangeError):
             return False
         return True
