@@ -600,6 +600,43 @@ class CroniterTest(base.TestCase):
         # A wildcard is still the way to say "every".
         self.assertEqual(croniter("* * * * */1").expanded[dow], ["*"])
 
+    def test_last_day_as_a_range_upper_bound(self):
+        """A day-of-month "{start}-l" starting on the 31st is the 31st, not the field.
+
+        "{start}-l" is rewritten to "{start}-31" before the bounds are compared, so at
+        day 31 the two collide and the token becomes indistinguishable from an
+        explicitly written equal range, which croniter expands to the whole cycle.
+        "0 0 31-l * *" therefore fired every day and "31-l/2" every second day. Same
+        collision as "59/15", reached through the other rewrite.
+        """
+        dom, dow = 2, 4
+        self.assertEqual(croniter("0 0 31-l * *").expanded[dom], [31])
+        self.assertEqual(croniter("0 0 31-L * *").expanded[dom], [31])
+        self.assertEqual(croniter("0 0 31-l/1 * *").expanded[dom], [31])
+        self.assertEqual(croniter("0 0 31-l/2 * *").expanded[dom], [31])
+        itr = croniter("0 0 31-l * *", datetime(2024, 1, 1))
+        self.assertEqual(
+            [itr.get_next(datetime) for _ in range(3)],
+            [datetime(2024, 1, 31), datetime(2024, 3, 31), datetime(2024, 5, 31)],
+        )
+        # The rewrite only collides at the maximum; every other start is unchanged.
+        self.assertEqual(croniter("0 0 30-l * *").expanded[dom], [30, 31])
+        self.assertEqual(croniter("0 0 29-l * *").expanded[dom], [29, 30, 31])
+        self.assertEqual(croniter("0 0 15-l/5 * *").expanded[dom], [15, 20, 25, 30])
+        self.assertEqual(croniter("0 0 1-l * *").expanded[dom], ["*"])
+        # A single point has no cycle, so re-basing leaves it alone here too.
+        self.assertEqual(
+            croniter(
+                "0 0 31-l * *", start_time=datetime(2024, 7, 11), expand_from_start_time=True
+            ).expanded[dom],
+            [31],
+        )
+        # An equal range written as one still means the whole cycle, and so does a
+        # day-of-week "0-7", whose 7-to-0 alias collides the same way but where the
+        # whole field is what the spelling means.
+        self.assertEqual(croniter("0 0 31-31 * *").expanded[dom], ["*"])
+        self.assertEqual(croniter("0 0 * * 0-7").expanded[dow], ["*"])
+
     def test_block_dup_ranges(self):
         """Ensure that duplicate/overlapping ranges are squashed"""
         m, h, d, mon, dow, s = range(6)
