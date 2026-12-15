@@ -1,8 +1,25 @@
 Changelog
 ==============
 
-7.0.1 (unreleased)
+7.1.0 (unreleased)
 ------------------
+
+Features and Improvements
+~~~~~~~~~~~~~~~~~~~~~~~~~
+- Compute each step of ``get_next()`` / ``get_prev()`` with ``datetime`` and ``timedelta``
+  arithmetic instead of building a ``dateutil.relativedelta``, and find the ``#`` weekdays
+  of a month arithmetically instead of through ``calendar.Calendar``. Iterating is about
+  two to three times faster; results are unchanged. [@linluozi]
+
+Packaging
+~~~~~~~~~
+- Drop support for Python 3.9 and 3.10, which have both reached their end of life:
+  croniter now requires Python 3.11 or newer. On Python 3.9 and 3.10, pip keeps
+  installing 7.0.0, the last release that supports them. Building from source already
+  needed Python 3.10 or newer because of the pinned ``hatchling`` build backend.
+  Python 3.14 and 3.15 are now supported and tested.
+- Run the test matrix on each Python version it names. The jobs labelled with Python
+  versions all ran the runner's default interpreter, so only one version was tested.
 
 Bugfixes
 ~~~~~~~~
@@ -15,7 +32,79 @@ Bugfixes
   of ``Antarctica/Troll`` was affected as well. The search for a
   fire time in the other UTC offset started before the repeated range and gave up at the
   first wall clock that still belonged to the old offset; it now keeps searching until it
-  passes the regular candidate. [#328]
+  passes the regular candidate. [@marco8154]
+- Fix ``croniter_range(..., expand_from_start_time=True)`` phasing on one
+  microsecond before the requested start. The nudge that makes the ends
+  inclusive reached the expansion, so ``*/15 * * * *`` from midnight came back
+  as 00:14, 00:29, 00:44, 00:59 instead of 00:00, 00:15, 00:30, 00:45, and
+  ``0 */5 * * *`` phased on hour 23 and could return nothing at all.
+  [@Raghuvardhan-Reddy78]
+- Accept ``hash_id`` in ``croniter.match``, ``croniter.match_range`` and ``croniter_range``.
+  The constructor, ``expand`` and ``is_valid`` all take it, but these three built their
+  iterator without it, so a hashed expression such as ``H H * * *`` that ``is_valid``
+  accepted and the constructor iterated raised ``CroniterBadCronError`` ("Hashed
+  definitions must include hash_id") when matched or ranged over. Calls that pass no
+  ``hash_id`` are unchanged. [@Raghuvardhan-Reddy78]
+- Keep the intersection semantics of the ``W`` (nearest weekday) and ``#`` (nth
+  day of week) day forms when the other day field is restricted. The ``day_or``
+  union split blanks one day field at a time, but ``W`` and ``#`` are carried
+  beside the DAY/DOW fields, so the blanked side ran without the sibling
+  restriction and the union fired it outright: ``0 0 2w * 3`` fired on Monday
+  2025-02-03 instead of Wednesday 2025-04-02, and ``0 0 13 * fri#2`` fired on
+  the 2nd Friday of January 2026 instead of Friday 2026-02-13. Unsatisfiable
+  combinations already raised ``CroniterBadDateError``, so only the satisfiable
+  ones were wrong. Such combinations now always intersect, the semantics
+  ``test_issue_k33`` pins down, and the README documents them. [#249, @abhijeet117]
+- Fix a stepped range that wraps around the end of its field dropping or shifting the
+  values after the wrap. The step now keeps its spacing across the wrap, so schedules
+  change: ``11-2/3`` in the month field means November and February instead of
+  November alone, ``0 23-3/2 * * *`` fires at 23:00, 01:00 and 03:00 instead of 23:00
+  and 02:00, and ``SAT-MON/2`` means Saturday and Monday instead of Saturday alone.
+  [@ckarnell]
+- Raise ``CroniterBadDateError`` when a search runs past ``datetime.max`` or before
+  ``datetime.min``, as for any other schedule with no further match, instead of a bare
+  ``OverflowError`` or ``ValueError``: for example ``get_next()`` from
+  9999-12-31 23:59, or ``0 0 29 2 *`` from 9996-03-01. [@Harsh23Kashyap]
+- Fix the day-of-month / day-of-week OR rule being dropped when the other day field is
+  a ``*/N`` step. A day field that expands to every value is collapsed to ``*`` unless
+  its sibling is restricted, and that check looked for a ``*`` anywhere in the sibling,
+  so a step like ``*/5`` passed for the bare wildcard and the two fields were ANDed.
+  This changes schedules: ``0 0 */5 * 0-6`` and ``0 0 */5 * sun-sat`` now fire every day
+  instead of on days 1, 6, 11, ..., ``0 0 1-31 * */2`` fires every day instead of only
+  on Sunday, Tuesday, Thursday and Saturday, ``croniter.match('0 0 */5 * 0-6',
+  datetime(2026, 11, 10))`` is now ``True``, and ``.expanded`` keeps such a day field as
+  the full list of values instead of ``*``. To keep the old AND behaviour for day fields
+  that start with ``*``, use ``implement_cron_bug=True``, which is unchanged. [#271]
+- Make ``croniter.iter()`` return the generator of fire times, in the instance's
+  direction, instead of the ``all_next`` or ``all_prev`` method itself: iterating over
+  its result raised ``TypeError``, and its arguments such as ``ret_type`` were ignored.
+  Code that called the result, as in ``c.iter()()``, must drop the second call.
+  [@rahul05ranjan]
+- Accept a ``str`` ``hash_id`` in ``croniter.expand()``, as the constructor and
+  ``is_valid()`` already did, instead of failing inside ``binascii.crc32``. Any other
+  type, ``bytearray`` included, now raises the constructor's ``TypeError`` ("hash_id
+  must be bytes or UTF-8 string"). [@rahul05ranjan]
+- Accept a numeric day-of-week range with ``#``, as the name form already was:
+  ``1-3#2`` now means the 2nd Monday, Tuesday and Wednesday of the month, like
+  ``mon-wed#2``, instead of raising ``CroniterNotAlphaError``. [@rahul05ranjan]
+- Reject an expression that is not a string with ``CroniterBadTypeRangeError``, a
+  ``TypeError``, instead of failing inside the parser with an ``AttributeError`` or
+  ``TypeError``. ``croniter.is_valid()`` now returns ``False`` for such an expression
+  instead of raising. [@rahul05ranjan]
+- Fix a day-of-month range whose upper bound is ``L`` being read as the whole field when
+  it starts on the 31st. ``L`` is rewritten to ``31`` before the bounds are compared, so
+  ``31-L`` collided into an equal range, which croniter expands to the whole cycle:
+  ``0 0 31-L * *`` fired every day instead of on the 31st, and ``31-L/2`` every second
+  day. Other starts, such as ``29-L``, were never affected. [@Raghuvardhan-Reddy78]
+
+Documentation
+~~~~~~~~~~~~~
+- Correct the dates in the ``mon,fri`` example of the README. They showed the
+  Tuesday, Saturday and Tuesday that the day names produced before day-of-week
+  numbering was fixed; the example returns 2010-01-29, 2010-02-01 and
+  2010-02-05, which are the Friday, Monday and Friday the expression asks for.
+  [@Avi974]
+
 
 7.0.0 (2026-11-08)
 ------------------
