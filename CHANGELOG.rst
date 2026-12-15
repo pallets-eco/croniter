@@ -74,6 +74,12 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- ``is_valid(..., strict=True)`` no longer rejects a day-of-month field that holds ``l`` or a
+  ``W`` day. ``l`` is the month's own last day and a ``W`` day is clamped to it, so neither can
+  name a day a month is too short for, but both were cross-validated as literal days:
+  ``0 0 30,l 2 *`` and ``0 0 31W 2 *`` were refused although both fire on February 29th. A
+  literal day the month is too short for, such as ``0 0 30 2 *``, is still rejected.
+  [@Raghuvardhan-Reddy78]
 - Treat the year field as linear rather than cyclic. An equal year range such as
   ``2026-2026`` was widened to every year, like ``Jan-Jan`` in the month field, so
   ``0 0 1 1 * 0 2026-2026`` kept firing after 2026; it now means that one year. A
