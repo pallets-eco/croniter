@@ -989,6 +989,15 @@ class croniter:
             raise CroniterBadTypeRangeError(
                 f"expr_format must be a str, not {type(expr_format).__name__!r}"
             )
+        # Normalize hash_id the same way __init__ and is_valid do: every
+        # entry point (constructor, expand, is_valid) funnels through here,
+        # so a str hash_id must be encoded -- not rejected by crc32 -- and
+        # other types must get the library's own TypeError message.
+        if hash_id is not None:
+            if not isinstance(hash_id, (bytes, str)):
+                raise TypeError("hash_id must be bytes or UTF-8 string")
+            if not isinstance(hash_id, bytes):
+                hash_id = hash_id.encode("UTF-8")
         # Split the expression in components, and normalize L -> l, MON -> mon,
         # etc. Keep expr_format untouched so we can use it in the exception
         # messages.

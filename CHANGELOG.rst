@@ -16,6 +16,10 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Accept a ``str`` ``hash_id`` in ``croniter.expand()``, as the constructor and
+  ``is_valid()`` already did, instead of failing inside ``binascii.crc32``. Any other
+  type, ``bytearray`` included, now raises the constructor's ``TypeError`` ("hash_id
+  must be bytes or UTF-8 string"). [@rahul05ranjan]
 - Accept a numeric day-of-week range with ``#``, as the name form already was:
   ``1-3#2`` now means the 2nd Monday, Tuesday and Wednesday of the month, like
   ``mon-wed#2``, instead of raising ``CroniterNotAlphaError``. [@rahul05ranjan]
