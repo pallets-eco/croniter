@@ -48,9 +48,9 @@ A simple example::
     >>> print(iter.get_next(datetime))   # 2010-01-25 05:00:00
     >>>
     >>> iter = croniter('2 4 * * mon,fri', base)  # 04:02 on every Monday and Friday
-    >>> print(iter.get_next(datetime))   # 2010-01-26 04:02:00
-    >>> print(iter.get_next(datetime))   # 2010-01-30 04:02:00
-    >>> print(iter.get_next(datetime))   # 2010-02-02 04:02:00
+    >>> print(iter.get_next(datetime))   # 2010-01-29 04:02:00
+    >>> print(iter.get_next(datetime))   # 2010-02-01 04:02:00
+    >>> print(iter.get_next(datetime))   # 2010-02-05 04:02:00
     >>>
     >>> iter = croniter('2 4 1 * wed', base)  # 04:02 on every Wednesday OR on 1st day of month
     >>> print(iter.get_next(datetime))   # 2010-01-27 04:02:00

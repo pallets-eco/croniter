@@ -81,6 +81,14 @@ Bugfixes
   ``0 0 31-L * *`` fired every day instead of on the 31st, and ``31-L/2`` every second
   day. Other starts, such as ``29-L``, were never affected. [@Raghuvardhan-Reddy78]
 
+Documentation
+~~~~~~~~~~~~~
+- Correct the dates in the ``mon,fri`` example of the README. They showed the
+  Tuesday, Saturday and Tuesday that the day names produced before day-of-week
+  numbering was fixed; the example returns 2010-01-29, 2010-02-01 and
+  2010-02-05, which are the Friday, Monday and Friday the expression asks for.
+  [@Avi974]
+
 
 7.0.0 (2026-11-08)
 ------------------
