@@ -23,6 +23,12 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Accept ``hash_id`` in ``croniter.match``, ``croniter.match_range`` and ``croniter_range``.
+  The constructor, ``expand`` and ``is_valid`` all take it, but these three built their
+  iterator without it, so a hashed expression such as ``H H * * *`` that ``is_valid``
+  accepted and the constructor iterated raised ``CroniterBadCronError`` ("Hashed
+  definitions must include hash_id") when matched or ranged over. Calls that pass no
+  ``hash_id`` are unchanged. [@Raghuvardhan-Reddy78]
 - Keep the intersection semantics of the ``W`` (nearest weekday) and ``#`` (nth
   day of week) day forms when the other day field is restricted. The ``day_or``
   union split blanks one day field at a time, but ``W`` and ``#`` are carried

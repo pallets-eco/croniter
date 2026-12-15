@@ -1549,9 +1549,16 @@ class croniter:
         day_or=True,
         second_at_beginning=False,
         precision_in_seconds=None,
+        hash_id=None,
     ):
         return cls.match_range(
-            cron_expression, testdate, testdate, day_or, second_at_beginning, precision_in_seconds
+            cron_expression,
+            testdate,
+            testdate,
+            day_or,
+            second_at_beginning,
+            precision_in_seconds,
+            hash_id=hash_id,
         )
 
     @classmethod
@@ -1563,6 +1570,7 @@ class croniter:
         day_or=True,
         second_at_beginning=False,
         precision_in_seconds=None,
+        hash_id=None,
     ):
         cron = cls(
             cron_expression,
@@ -1570,6 +1578,7 @@ class croniter:
             ret_type=datetime.datetime,
             day_or=day_or,
             second_at_beginning=second_at_beginning,
+            hash_id=hash_id,
         )
         tdp = cron.get_current(datetime.datetime)
         if not tdp.microsecond:
@@ -1595,6 +1604,7 @@ def croniter_range(
     _croniter=None,
     second_at_beginning=False,
     expand_from_start_time=False,
+    hash_id=None,
 ):
     """
     Generator that provides all times from start to stop matching the given cron expression.
@@ -1637,6 +1647,7 @@ def croniter_range(
         max_years_between_matches=year_span,
         second_at_beginning=second_at_beginning,
         expand_from_start_time=expand_from_start_time,
+        hash_id=hash_id,
     )
     # define a continue (cont) condition function and step function for the main while loop
     if start < stop:  # Forward
