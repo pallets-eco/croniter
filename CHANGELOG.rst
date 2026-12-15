@@ -16,6 +16,11 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Make ``croniter.iter()`` return the generator of fire times, in the instance's
+  direction, instead of the ``all_next`` or ``all_prev`` method itself: iterating over
+  its result raised ``TypeError``, and its arguments such as ``ret_type`` were ignored.
+  Code that called the result, as in ``c.iter()()``, must drop the second call.
+  [@rahul05ranjan]
 - Accept a ``str`` ``hash_id`` in ``croniter.expand()``, as the constructor and
   ``is_valid()`` already did, instead of failing inside ``binascii.crc32``. Any other
   type, ``bytearray`` included, now raises the constructor's ``TypeError`` ("hash_id
