@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 
+import numbers
 import os
 import random
 import subprocess
@@ -1372,6 +1373,15 @@ class CroniterTest(base.TestCase):
         with self.assertRaises(CroniterBadTypeRangeError):
             it.set_current("2026-03-01", force=True)
         it.set_current(None, force=True)  # None is a no-op
+        # Numeric types registered with the numbers ABCs but not subclassing
+        # int/float, such as numpy.int64, are timestamps too.
+        class Timestamp:
+            pass
+
+        numbers.Integral.register(Timestamp)
+        ts = Timestamp()
+        it.set_current(ts, force=True)
+        self.assertIs(it.cur, ts)
 
     def test_is_valid_strict(self):
         # Feb 31 - never exists
