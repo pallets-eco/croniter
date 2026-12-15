@@ -4,6 +4,13 @@ Changelog
 7.1.0 (unreleased)
 ------------------
 
+Features and Improvements
+~~~~~~~~~~~~~~~~~~~~~~~~~
+- Compute each step of ``get_next()`` / ``get_prev()`` with ``datetime`` and ``timedelta``
+  arithmetic instead of building a ``dateutil.relativedelta``, and find the ``#`` weekdays
+  of a month arithmetically instead of through ``calendar.Calendar``. Iterating is about
+  two to three times faster; results are unchanged. [@linluozi]
+
 Packaging
 ~~~~~~~~~
 - Drop support for Python 3.9 and 3.10, which have both reached their end of life:
