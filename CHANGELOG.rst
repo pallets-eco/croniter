@@ -16,6 +16,10 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Raise ``CroniterBadDateError`` when a search runs past ``datetime.max`` or before
+  ``datetime.min``, as for any other schedule with no further match, instead of a bare
+  ``OverflowError`` or ``ValueError``: for example ``get_next()`` from
+  9999-12-31 23:59, or ``0 0 29 2 *`` from 9996-03-01. [@Harsh23Kashyap]
 - Fix the day-of-month / day-of-week OR rule being dropped when the other day field is
   a ``*/N`` step. A day field that expands to every value is collapsed to ``*`` unless
   its sibling is restricted, and that check looked for a ``*`` anywhere in the sibling,
