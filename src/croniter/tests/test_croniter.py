@@ -1,12 +1,13 @@
 #!/usr/bin/env python
 
+import numbers
 import os
 import random
 import subprocess
 import sys
 import unittest
 import zoneinfo
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from functools import partial
 from time import sleep
 
@@ -16,6 +17,7 @@ import pytz
 from croniter import (
     CroniterBadCronError,
     CroniterBadDateError,
+    CroniterBadTypeRangeError,
     CroniterNotAlphaError,
     CroniterUnsupportedSyntaxError,
     croniter,
@@ -44,6 +46,20 @@ class CroniterTest(base.TestCase):
         self.assertEqual(next(c_prev.iter(datetime)), datetime(2024, 1, 15, 10, 15))
         # arguments are forwarded, not silently dropped
         self.assertIsInstance(next(c.iter(datetime)), datetime)
+
+    def test_issue_313_get_prev_rejects_start_time_with_expand_from_start_time(self):
+        c = croniter(
+            "*/15 * * * *", datetime(2024, 1, 15, 10, 30), expand_from_start_time=True
+        )
+        with self.assertRaises(ValueError) as ctx:
+            c.get_prev(datetime, start_time=datetime(2024, 2, 1))
+        self.assertIn("expand_from_start_time", str(ctx.exception))
+        # The generators share the guard: it fires on their first step.
+        for gen in (c.all_next, c.all_prev):
+            with self.assertRaises(ValueError):
+                next(gen(datetime, start_time=datetime(2024, 2, 1)))
+        # Without a start_time, iteration is unaffected.
+        self.assertEqual(c.get_next(datetime), datetime(2024, 1, 15, 10, 45))
 
     def test_second_sec(self):
         base = datetime(2012, 4, 6, 13, 26, 10)
@@ -224,6 +240,31 @@ class CroniterTest(base.TestCase):
         self.assertEqual(n3.month, 9)
         self.assertEqual(n3.day, 29)
         self.assertEqual(n3.year, 2010)
+
+    def test_nth_weekday_numeric_range(self):
+        # Numeric weekday ranges with '#' must parse exactly like the equivalent
+        # name ranges: digits and names are interchangeable everywhere else
+        # ('1-3' == 'mon-wed', '7' == 'sun'), but '1-3#2' used to be rejected
+        # with CroniterNotAlphaError while 'mon-wed#2' worked.
+        self.assertEqual(
+            croniter.expand("0 0 * * 1-3#2"),
+            croniter.expand("0 0 * * mon-wed#2"),
+        )
+        self.assertEqual(
+            croniter.expand("0 0 * * 0-6#2"),
+            croniter.expand("0 0 * * sun-sat#2"),
+        )
+        self.assertTrue(croniter.is_valid("0 0 * * 1-3#2"))
+        self.assertFalse(croniter.is_valid("0 0 * * 1-9#2"))
+
+        base = datetime(2010, 2, 25)
+        itr = croniter("0 0 * * 1-3#2", base, ret_type=datetime)
+        n1 = itr.get_next()
+        self.assertEqual((n1.month, n1.day), (3, 8))  # 2nd Monday of March 2010
+        n2 = itr.get_next()
+        self.assertEqual((n2.month, n2.day), (3, 9))  # 2nd Tuesday of March 2010
+        n3 = itr.get_next()
+        self.assertEqual((n3.month, n3.day), (3, 10))  # 2nd Wednesday of March 2010
 
     def test_weekday_day_or_with_impossible_day_of_month(self):
         # A day-of-month that never occurs in the given month does not
@@ -1371,6 +1412,44 @@ class CroniterTest(base.TestCase):
             self.assertRaises(CroniterBadCronError, croniter, expr, datetime(2020, 1, 1))
         # ASCII whitespace still separates fields, repeated or around the expression.
         self.assertTrue(croniter.is_valid(" 0\t0  *\n* *\n"))
+
+    def test_start_time_type_validation(self):
+        # A non-datetime/non-number start_time must be rejected up front, not
+        # stored raw to blow up later inside get_next()/get_prev().
+        for bad in (date(2026, 1, 1), "2026-01-01", timezone.utc, ["2026-01-01"], object()):
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter("0 0 * * *", start_time=bad)
+        # datetime, int, float and None (defaults to now) stay accepted.
+        croniter("0 0 * * *", start_time=datetime(2026, 1, 1))
+        croniter("0 0 * * *", start_time=1767139200)
+        croniter("0 0 * * *", start_time=1767139200.5)
+        it = croniter("0 0 * * *")
+        self.assertIsInstance(it.get_next(datetime), datetime)
+        it = croniter("0 0 * * *", start_time=datetime(2026, 1, 1))
+        it.set_current(datetime(2026, 2, 1), force=True)
+        with self.assertRaises(CroniterBadTypeRangeError):
+            it.set_current("2026-03-01", force=True)
+        it.set_current(None, force=True)  # None is a no-op
+        # Numeric types registered with the numbers ABCs but not subclassing
+        # int/float, such as numpy.int64, are timestamps too.
+        class Timestamp:
+            pass
+
+        numbers.Integral.register(Timestamp)
+        ts = Timestamp()
+        it.set_current(ts, force=True)
+        self.assertIs(it.cur, ts)
+
+    def test_non_string_expression_type(self):
+        # Non-str expressions must raise croniter's own type error instead of
+        # leaking a raw AttributeError/TypeError from inside the parser.
+        for bad in (123, None, 2.5, b"0 0 * * *", ["0", "0", "*", "*", "*"], object()):
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter(bad)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter.expand(bad)
+            self.assertFalse(croniter.is_valid(bad), bad)
+
 
     def test_is_valid_strict(self):
         # Feb 31 - never exists

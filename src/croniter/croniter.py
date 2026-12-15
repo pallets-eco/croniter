@@ -4,6 +4,7 @@ import calendar
 import copy
 import datetime
 import math
+import numbers
 import platform
 import random
 import re
@@ -117,7 +118,7 @@ MONTHS = "|".join(M_ALPHAS.keys())
 star_or_int_re = re.compile(r"^(\d+|\*)$", re.ASCII)
 special_dow_re = re.compile(
     rf"^(?P<pre>((?P<he>(({WEEKDAYS})(-({WEEKDAYS}))?)"
-    rf"|(({MONTHS})(-({MONTHS}))?)|\w+)#)|l)(?P<last>\d+)$",
+    rf"|(({MONTHS})(-({MONTHS}))?)|(\d+(-(\d+))?)|\w+)#)|l)(?P<last>\d+)$",
     re.ASCII,
 )
 nearest_weekday_re = re.compile(r"^(?:(\d+)w|w(\d+))$", re.ASCII)
@@ -369,10 +370,6 @@ class croniter:
             raise CroniterNotAlphaError(f"[{' '.join(expressions)}] is not acceptable")
 
     def get_next(self, ret_type=None, start_time=None, update_current=True):
-        if start_time and self._expand_from_start_time:
-            raise ValueError(
-                "start_time is not supported when using expand_from_start_time = True."
-            )
         return self._get_next(
             ret_type=ret_type, start_time=start_time, is_prev=False, update_current=update_current
         )
@@ -395,7 +392,11 @@ class croniter:
             if isinstance(start_time, datetime.datetime):
                 self.tzinfo = start_time.tzinfo
                 start_time = self.datetime_to_timestamp(start_time)
-
+            elif not isinstance(start_time, numbers.Real):
+                raise CroniterBadTypeRangeError(
+                    "start_time must be a datetime or a UNIX timestamp (a real number), "
+                    f"not {type(start_time).__name__!r}"
+                )
             self.start_time = start_time
             self.dst_start_time = start_time
             self.cur = start_time
@@ -429,6 +430,12 @@ class croniter:
     _timestamp_to_datetime = timestamp_to_datetime  # retrocompat
 
     def _get_next(self, ret_type=None, start_time=None, is_prev=None, update_current=None):
+        # The expansion is computed once, from the start time given at construction;
+        # a new start_time here would iterate from an anchor out of phase with it.
+        if start_time and self._expand_from_start_time:
+            raise ValueError(
+                "start_time is not supported when using expand_from_start_time = True."
+            )
         if update_current is None:
             update_current = True
         self.set_current(start_time, force=True)
@@ -978,6 +985,19 @@ class croniter:
 
     @classmethod
     def _expand(cls, expr_format, hash_id=None, second_at_beginning=False, from_timestamp=None, from_timestamp_tz=None, strict=False, strict_year=None):
+        if not isinstance(expr_format, str):
+            raise CroniterBadTypeRangeError(
+                f"expr_format must be a str, not {type(expr_format).__name__!r}"
+            )
+        # Normalize hash_id the same way __init__ and is_valid do: every
+        # entry point (constructor, expand, is_valid) funnels through here,
+        # so a str hash_id must be encoded -- not rejected by crc32 -- and
+        # other types must get the library's own TypeError message.
+        if hash_id is not None:
+            if not isinstance(hash_id, (bytes, str)):
+                raise TypeError("hash_id must be bytes or UTF-8 string")
+            if not isinstance(hash_id, bytes):
+                hash_id = hash_id.encode("UTF-8")
         # Split the expression in components, and normalize L -> l, MON -> mon,
         # etc. Keep expr_format untouched so we can use it in the exception
         # messages.
@@ -1444,7 +1464,7 @@ class croniter:
                 hash_id = hash_id.encode(encoding)
         try:
             cls.expand(expression, hash_id=hash_id, second_at_beginning=second_at_beginning, strict=strict, strict_year=strict_year)
-        except CroniterError:
+        except (CroniterError, CroniterBadTypeRangeError):
             return False
         return True
 
