@@ -1,11 +1,32 @@
 Changelog
 ==============
 
-7.0.1 (unreleased)
+7.1.0 (unreleased)
 ------------------
+
+Packaging
+~~~~~~~~~
+- Drop support for Python 3.9 and 3.10, which have both reached their end of life:
+  croniter now requires Python 3.11 or newer. On Python 3.9 and 3.10, pip keeps
+  installing 7.0.0, the last release that supports them. Building from source already
+  needed Python 3.10 or newer because of the pinned ``hatchling`` build backend.
+  Python 3.14 and 3.15 are now supported and tested.
+- Run the test matrix on each Python version it names. The jobs labelled with Python
+  versions all ran the runner's default interpreter, so only one version was tested.
 
 Bugfixes
 ~~~~~~~~
+- Accept a ``str`` ``hash_id`` in ``croniter.expand()``, as the constructor and
+  ``is_valid()`` already did, instead of failing inside ``binascii.crc32``. Any other
+  type, ``bytearray`` included, now raises the constructor's ``TypeError`` ("hash_id
+  must be bytes or UTF-8 string"). [@rahul05ranjan]
+- Accept a numeric day-of-week range with ``#``, as the name form already was:
+  ``1-3#2`` now means the 2nd Monday, Tuesday and Wednesday of the month, like
+  ``mon-wed#2``, instead of raising ``CroniterNotAlphaError``. [@rahul05ranjan]
+- Reject an expression that is not a string with ``CroniterBadTypeRangeError``, a
+  ``TypeError``, instead of failing inside the parser with an ``AttributeError`` or
+  ``TypeError``. ``croniter.is_valid()`` now returns ``False`` for such an expression
+  instead of raising. [@rahul05ranjan]
 - Fix a day-of-month range whose upper bound is ``L`` being read as the whole field when
   it starts on the 31st. ``L`` is rewritten to ``31`` before the bounds are compared, so
   ``31-L`` collided into an equal range, which croniter expands to the whole cycle:
