@@ -23,6 +23,11 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Treat the year field as linear rather than cyclic. An equal year range such as
+  ``2026-2026`` was widened to every year, like ``Jan-Jan`` in the month field, so
+  ``0 0 1 1 * 0 2026-2026`` kept firing after 2026; it now means that one year. A
+  reversed year range such as ``2026-2025``, which used to wrap around 1970-2099,
+  now raises ``CroniterBadCronError``. [@codechrl]
 - Fix ``get_next``, ``get_prev`` and ``croniter_range`` skipping fire times in the second
   pass of a DST fold that is not exactly one clock hour starting on the hour. When
   ``Australia/Lord_Howe`` falls back from 02:00 (+11:00) to 01:30 (+10:30), ``18-33 * * * *``

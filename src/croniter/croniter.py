@@ -1296,7 +1296,12 @@ class croniter:
                     # the bounds of either collide without the user having written an
                     # equal range at all. That is #246's bug, and widening "59/15" or
                     # "31-l" back to the whole field here would reintroduce it.
-                    if low == high and not start_with_step and not high_is_last_day:
+                    if (
+                        low == high
+                        and not start_with_step
+                        and not high_is_last_day
+                        and field_index != YEAR_FIELD
+                    ):
                         low, high = cls.RANGES[field_index]
 
                     # ``from_timestamp`` re-bases the start of a *cycle* on the start
@@ -1334,6 +1339,10 @@ class croniter:
                     if start_at_field_max:
                         rng = [low]
                     elif low > high:
+                        if field_index == YEAR_FIELD:
+                            raise CroniterBadCronError(
+                                f"[{expr_format}] is not acceptable, year range {low}-{high} is reversed"
+                            )
                         whole_field_range = list(
                             range(cls.RANGES[field_index][0], cls.RANGES[field_index][1] + 1, 1)
                         )
