@@ -30,6 +30,9 @@ just match what they say. Look for them in your code, configuration and stored d
 - A day-of-month list of 30 days plus ``L`` no longer counts as every day:
   ``0 0 2-31,L * *`` no longer fires on the 1st (#304).
 - An equal year range such as ``2026-2026`` means that one year, not every year (#326).
+- An ``@`` keyword with a ``hash_id`` and ``second_at_beginning=True`` fires like the
+  same keyword without the flag: ``@hourly`` once an hour instead of every minute of
+  one weekday, and ``@yearly`` once a year instead of every week (#299).
 - In time zones whose DST fold is not one hour starting on the hour, such as
   ``Australia/Lord_Howe``, ``Pacific/Chatham`` and ``Antarctica/Troll``, fire times
   in the repeated wall-clock range are no longer skipped (#328).
@@ -88,6 +91,11 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Fix hashed ``@`` keywords firing at the wrong times with ``second_at_beginning=True``.
+  With a ``hash_id``, ``@hourly`` expands to ``H * * * * H``, which has seconds last, but
+  ``second_at_beginning`` moved its first field into the seconds slot, so every field
+  shifted by one: ``@hourly`` fired every minute of one weekday and ``@yearly`` fired
+  every week. The keyword expansion is no longer reordered. [@Raghuvardhan-Reddy78]
 - Reject month and day-of-month ranges whose low bound lies below the field minimum,
   such as month ``0-0`` or ``6-0`` and day-of-month ``5-0``. Only the upper bound was
   checked; an equal range is widened to the whole field and a reversed range skips its
