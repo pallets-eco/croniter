@@ -36,6 +36,10 @@ just match what they say. Look for them in your code, configuration and stored d
 - In time zones whose DST fold is not one hour starting on the hour, such as
   ``Australia/Lord_Howe``, ``Pacific/Chatham`` and ``Antarctica/Troll``, fire times
   in the repeated wall-clock range are no longer skipped (#328).
+- ``croniter_range`` with aware bounds orders them, and the fire times between them, by
+  real elapsed time instead of by wall clock. A range that crosses a DST change can
+  return fire times it used to drop, stop returning ones outside its bounds, or run in
+  the other direction (#261).
 - ``croniter_range(..., expand_from_start_time=True)`` takes the phase of a step from
   the start you pass, not from one microsecond before it: ``*/15`` from midnight gives
   00:00, 00:15, ... instead of 00:14, 00:29, ... (#305).
@@ -91,6 +95,22 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Fix ``croniter_range`` deciding both its direction and its stop condition from
+  wall-clock readings rather than instants. Comparing two aware datetimes that
+  share a ``tzinfo`` ignores that ``tzinfo`` and compares the base datetimes, and
+  ``fold`` is part of neither, so across a DST transition the comparison
+  disagrees with the order the fire times actually occur in. The one-microsecond
+  nudge that makes the bounds inclusive had the same defect: arithmetic on an
+  aware datetime moves the wall clock and resets ``fold``, so a one-microsecond
+  step could move a bound by a whole DST offset. A four-minute interval inside
+  the ``Australia/Sydney`` fall-back hour returned 1 of its 6 fire times, ending
+  the generator early with no exception; a reverse range over the
+  ``Europe/London`` spring-forward yielded a fire time 15 minutes below the
+  requested lower bound; and a forward interval whose bounds read backwards on
+  the wall clock ran backwards. Bounds and fire times are now compared as
+  instants, and the inclusive-ends nudge moves by real elapsed time. Naive
+  datetimes are unaffected, and no range that does not cross an offset change
+  moves. [#259, @hdimer]
 - Fix hashed ``@`` keywords firing at the wrong times with ``second_at_beginning=True``.
   With a ``hash_id``, ``@hourly`` expands to ``H * * * * H``, which has seconds last, but
   ``second_at_beginning`` moved its first field into the seconds slot, so every field
