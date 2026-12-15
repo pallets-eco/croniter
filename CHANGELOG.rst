@@ -16,6 +16,12 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Fix a stepped range that wraps around the end of its field dropping or shifting the
+  values after the wrap. The step now keeps its spacing across the wrap, so schedules
+  change: ``11-2/3`` in the month field means November and February instead of
+  November alone, ``0 23-3/2 * * *`` fires at 23:00, 01:00 and 03:00 instead of 23:00
+  and 02:00, and ``SAT-MON/2`` means Saturday and Monday instead of Saturday alone.
+  [@ckarnell]
 - Raise ``CroniterBadDateError`` when a search runs past ``datetime.max`` or before
   ``datetime.min``, as for any other schedule with no further match, instead of a bare
   ``OverflowError`` or ``ValueError``: for example ``get_next()`` from
