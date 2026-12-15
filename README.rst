@@ -564,11 +564,10 @@ To 2.0.0
 
 Develop this package
 ====================
-.. warning::
+.. note::
 
-   Building this project currently requires Python ``>=3.10`` because the pinned
-   ``hatchling`` build backend version requires it.
-   The package itself still supports Python ``>=3.9`` at runtime once installed.
+   croniter requires Python ``>=3.11``, both to build and to run.
+   Python 3.9 and 3.10 are no longer supported: both have reached their end of life.
 
 
 Clone the repository
