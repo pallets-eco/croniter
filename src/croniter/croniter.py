@@ -4,6 +4,7 @@ import calendar
 import copy
 import datetime
 import math
+import numbers
 import platform
 import random
 import re
@@ -117,7 +118,7 @@ MONTHS = "|".join(M_ALPHAS.keys())
 star_or_int_re = re.compile(r"^(\d+|\*)$", re.ASCII)
 special_dow_re = re.compile(
     rf"^(?P<pre>((?P<he>(({WEEKDAYS})(-({WEEKDAYS}))?)"
-    rf"|(({MONTHS})(-({MONTHS}))?)|\w+)#)|l)(?P<last>\d+)$",
+    rf"|(({MONTHS})(-({MONTHS}))?)|(\d+(-(\d+))?)|\w+)#)|l)(?P<last>\d+)$",
     re.ASCII,
 )
 nearest_weekday_re = re.compile(r"^(?:(\d+)w|w(\d+))$", re.ASCII)
@@ -377,10 +378,6 @@ class croniter:
             raise CroniterNotAlphaError(f"[{' '.join(expressions)}] is not acceptable")
 
     def get_next(self, ret_type=None, start_time=None, update_current=True):
-        if start_time and self._expand_from_start_time:
-            raise ValueError(
-                "start_time is not supported when using expand_from_start_time = True."
-            )
         return self._get_next(
             ret_type=ret_type, start_time=start_time, is_prev=False, update_current=update_current
         )
@@ -403,7 +400,11 @@ class croniter:
             if isinstance(start_time, datetime.datetime):
                 self.tzinfo = start_time.tzinfo
                 start_time = self.datetime_to_timestamp(start_time)
-
+            elif not isinstance(start_time, numbers.Real):
+                raise CroniterBadTypeRangeError(
+                    "start_time must be a datetime or a UNIX timestamp (a real number), "
+                    f"not {type(start_time).__name__!r}"
+                )
             self.start_time = start_time
             self.dst_start_time = start_time
             self.cur = start_time
@@ -437,6 +438,12 @@ class croniter:
     _timestamp_to_datetime = timestamp_to_datetime  # retrocompat
 
     def _get_next(self, ret_type=None, start_time=None, is_prev=None, update_current=None):
+        # The expansion is computed once, from the start time given at construction;
+        # a new start_time here would iterate from an anchor out of phase with it.
+        if start_time and self._expand_from_start_time:
+            raise ValueError(
+                "start_time is not supported when using expand_from_start_time = True."
+            )
         if update_current is None:
             update_current = True
         self.set_current(start_time, force=True)
@@ -499,7 +506,7 @@ class croniter:
             raise
 
     def iter(self, *args, **kwargs):
-        return self.all_prev if self._is_prev else self.all_next
+        return (self.all_prev if self._is_prev else self.all_next)(*args, **kwargs)
 
     def __iter__(self):
         return self
@@ -571,6 +578,26 @@ class croniter:
         return self._calc(current, expanded, nth_weekday_of_month, is_prev)
 
     def _calc(
+        self,
+        now: datetime.datetime,
+        expanded: list[ExpandedExpression],
+        nth_weekday_of_month: dict[int, set[int]],
+        is_prev: bool,
+    ) -> datetime.datetime:
+        # Date arithmetic past datetime.max or before datetime.min fails with
+        # a bare OverflowError or ValueError from the datetime/dateutil layer.
+        # That is just an exhausted search, so report it the same way as any
+        # other unsatisfiable schedule.
+        try:
+            return self._calc_inner(now, expanded, nth_weekday_of_month, is_prev)
+        except CroniterBadDateError:
+            raise
+        except (OverflowError, ValueError):
+            if is_prev:
+                raise CroniterBadDateError("failed to find prev date") from None
+            raise CroniterBadDateError("failed to find next date") from None
+
+    def _calc_inner(
         self,
         now: datetime.datetime,
         expanded: list[ExpandedExpression],
@@ -1027,6 +1054,19 @@ class croniter:
 
     @classmethod
     def _expand(cls, expr_format, hash_id=None, second_at_beginning=False, from_timestamp=None, from_timestamp_tz=None, strict=False, strict_year=None):
+        if not isinstance(expr_format, str):
+            raise CroniterBadTypeRangeError(
+                f"expr_format must be a str, not {type(expr_format).__name__!r}"
+            )
+        # Normalize hash_id the same way __init__ and is_valid do: every
+        # entry point (constructor, expand, is_valid) funnels through here,
+        # so a str hash_id must be encoded -- not rejected by crc32 -- and
+        # other types must get the library's own TypeError message.
+        if hash_id is not None:
+            if not isinstance(hash_id, (bytes, str)):
+                raise TypeError("hash_id must be bytes or UTF-8 string")
+            if not isinstance(hash_id, bytes):
+                hash_id = hash_id.encode("UTF-8")
         # Split the expression in components, and normalize L -> l, MON -> mon,
         # etc. Keep expr_format untouched so we can use it in the exception
         # messages.
@@ -1159,7 +1199,12 @@ class croniter:
                 if m:
                     # early abort if low/high are out of bounds
                     (low, high, step) = m.group(1), m.group(2), m.group(4) or 1
-                    if field_index == DAY_FIELD and high == "l":
+                    # A day-of-month "{start}-l" is rewritten to "{start}-31" here, so
+                    # at day 31 its two bounds collide although no equal range was
+                    # written. Remember that, the way "{start}/{step}" is remembered
+                    # below, so the widening further down leaves the token alone.
+                    high_is_last_day = field_index == DAY_FIELD and high == "l"
+                    if high_is_last_day:
                         high = "31"
 
                     if not only_int_re.search(low):
@@ -1212,7 +1257,11 @@ class croniter:
                     # high``. Only the collision is a false equal range: a token whose
                     # step merely overshoots its range -- "50-51/15" -- still describes
                     # a cycle, and re-basing must stay free to supply its phase.
-                    start_at_field_max = start_with_step and low == high
+                    #
+                    # The day-of-month "{start}-l" rewrite above collides the same way,
+                    # and is kept apart here for the same reason: "31-l" is the 31st,
+                    # not every day of the month.
+                    start_at_field_max = (start_with_step or high_is_last_day) and low == high
 
                     # An equal range that was *written* as one -- "Jan-Jan", "Sun-Sun"
                     # -- means the whole cycle, so widen it to the field's own bounds
@@ -1221,12 +1270,13 @@ class croniter:
                     # "1-1/3" and "*/3" are the same expression, and both now take the
                     # phase of their cycle from ``start_time``.
                     #
-                    # ``start_with_step`` is load-bearing: "{start}/{step}" normalizes
-                    # to "{start}-{max}/{step}", so at the field maximum its bounds
-                    # collide without the user having written an equal range at all.
-                    # That is #246's bug, and widening "59/15" back to the whole field
-                    # here would reintroduce it.
-                    if low == high and not start_with_step:
+                    # ``start_with_step`` and ``high_is_last_day`` are load-bearing:
+                    # "{start}/{step}" normalizes to "{start}-{max}/{step}" and a
+                    # day-of-month "{start}-l" to "{start}-31", so at the field maximum
+                    # the bounds of either collide without the user having written an
+                    # equal range at all. That is #246's bug, and widening "59/15" or
+                    # "31-l" back to the whole field here would reintroduce it.
+                    if low == high and not start_with_step and not high_is_last_day:
                         low, high = cls.RANGES[field_index]
 
                     # ``from_timestamp`` re-bases the start of a *cycle* on the start
@@ -1278,7 +1328,7 @@ class croniter:
                             if ((curpos + step) > len(whole_field_range)) and (
                                 already_skipped < step
                             ):
-                                to_skip = step - already_skipped
+                                to_skip = step - already_skipped - 1
                         rng += list(range(cls.RANGES[field_index][0] + to_skip, high + 1, step))
                     else:
                         try:
@@ -1322,9 +1372,10 @@ class croniter:
             res = set(res)
             res = sorted(res, key=lambda i: f"{i:02}" if isinstance(i, int) else i)
             if len(res) == cls.LEN_MEANS_ALL[field_index]:
-                # Make sure the wildcard is used in the correct way (avoid over-optimization)
-                if (field_index == DAY_FIELD and "*" not in expressions[DOW_FIELD]) or (
-                    field_index == DOW_FIELD and "*" not in expressions[DAY_FIELD]
+                # A step like "*/5" contains "*" but is a restricted field, not the
+                # unconstrained wildcard.
+                if (field_index == DAY_FIELD and expressions[DOW_FIELD] != "*") or (
+                    field_index == DOW_FIELD and expressions[DAY_FIELD] != "*"
                 ):
                     pass
                 else:
@@ -1483,7 +1534,7 @@ class croniter:
                 hash_id = hash_id.encode(encoding)
         try:
             cls.expand(expression, hash_id=hash_id, second_at_beginning=second_at_beginning, strict=strict, strict_year=strict_year)
-        except CroniterError:
+        except (CroniterError, CroniterBadTypeRangeError):
             return False
         return True
 
