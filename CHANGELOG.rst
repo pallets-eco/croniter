@@ -44,6 +44,11 @@ just match what they say. Look for them in your code, configuration and stored d
   like any other such mix, and ``croniter.is_valid()`` returns ``False`` for it. It
   used to be accepted but fired on the nth weekday only. Write ``5`` for every Friday,
   or ``5#3`` for the 3rd one (#307).
+- A month or day-of-month range with a ``0`` bound, such as month ``0-0`` or ``6-0``
+  or day-of-month ``5-0``, raises ``CroniterBadCronError``, as ``0`` alone already
+  did. It used to be accepted and ran as ``*`` or as a range wrapped around the field.
+  Write the range with the field's own bounds instead, such as ``6-12`` or ``5-31``
+  (#303).
 - A reversed year range such as ``2026-2025`` raises ``CroniterBadCronError``, and
   ``croniter.is_valid()`` returns ``False`` for it. It used to be accepted and meant
   every year, so an application that loads such a stored schedule now fails where it
@@ -81,6 +86,11 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Reject month and day-of-month ranges whose low bound lies below the field minimum,
+  such as month ``0-0`` or ``6-0`` and day-of-month ``5-0``. Only the upper bound was
+  checked; an equal range is widened to the whole field and a reversed range skips its
+  high end, so these passed ``is_valid`` and ran as ``*`` or a wrapped range while ``0``
+  alone was rejected. They now raise ``CroniterBadCronError``. [@Raghuvardhan-Reddy78]
 - Fix a day-of-month list of 30 days plus ``L`` being collapsed to ``*``. ``L``
   was counted as one of the 31 day values, so ``0 0 2-31,L * *`` fired on the
   1st of every month and ``0 0 1-29,31,L * *`` on the 30th of 31-day months.
