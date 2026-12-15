@@ -16,6 +16,9 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Accept a numeric day-of-week range with ``#``, as the name form already was:
+  ``1-3#2`` now means the 2nd Monday, Tuesday and Wednesday of the month, like
+  ``mon-wed#2``, instead of raising ``CroniterNotAlphaError``. [@rahul05ranjan]
 - Reject an expression that is not a string with ``CroniterBadTypeRangeError``, a
   ``TypeError``, instead of failing inside the parser with an ``AttributeError`` or
   ``TypeError``. ``croniter.is_valid()`` now returns ``False`` for such an expression
