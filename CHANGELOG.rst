@@ -69,6 +69,8 @@ Python 3.9 and 3.10 are no longer supported; see *Packaging*.
 
 Features and Improvements
 ~~~~~~~~~~~~~~~~~~~~~~~~~
+- Parse cron expressions faster: a bare ``*``, a plain number and the values that a
+  range or a step expands to no longer go through the token regexes. [@g4lb]
 - Compute each step of ``get_next()`` / ``get_prev()`` with ``datetime`` and ``timedelta``
   arithmetic instead of building a ``dateutil.relativedelta``, and find the ``#`` weekdays
   of a month arithmetically instead of through ``calendar.Calendar``. Iterating is about

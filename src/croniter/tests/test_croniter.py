@@ -2854,6 +2854,14 @@ class CroniterTest(base.TestCase):
         self.assertRaises(CroniterBadCronError, croniter, "0 0 0 0 0")
         self.assertRaises(CroniterBadCronError, croniter, "0 0 0 1 0")
 
+    def test_range_values_out_of_field(self):
+        # A range with a bound outside the field is rejected by the bounds check,
+        # before its values reach the fast path for plain numbers.
+        for expr in ["0 0 0-5 * *", "0 0 * 0-3 *", "0 0 0-5 * * *"]:
+            with self.assertRaises(CroniterBadCronError) as ctx:
+                croniter(expr)
+            self.assertEqual(str(ctx.exception), f"{expr} is out of bands")
+
     def test_issue280(self):
         # day-of-month 0 must be rejected in the seconds and years forms too,
         # not silently rewritten to 1 like the 5-field form was before #9
