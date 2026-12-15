@@ -37,6 +37,11 @@ just match what they say. Look for them in your code, configuration and stored d
 
 **Calls that now raise, or raise something else.**
 
+- A day-of-week field that mixes a weekday with an nth or last entry for the same
+  weekday, such as ``5,5#3`` or ``fri,L5``, raises ``CroniterUnsupportedSyntaxError``
+  like any other such mix, and ``croniter.is_valid()`` returns ``False`` for it. It
+  used to be accepted but fired on the nth weekday only. Write ``5`` for every Friday,
+  or ``5#3`` for the 3rd one (#307).
 - A reversed year range such as ``2026-2025`` raises ``CroniterBadCronError``, and
   ``croniter.is_valid()`` returns ``False`` for it. It used to be accepted and meant
   every year, so an application that loads such a stored schedule now fails where it
@@ -74,6 +79,10 @@ Packaging
 
 Bugfixes
 ~~~~~~~~
+- Reject a day-of-week literal mixed with an nth or last entry for the same weekday
+  (``5,5#3``, ``5,L5``) with ``CroniterUnsupportedSyntaxError``, as ``5,6#3`` already
+  is. The literal was dropped, so ``5,5#3`` fired on the 3rd Friday only instead of
+  every Friday. [@Raghuvardhan-Reddy78]
 - ``is_valid(..., strict=True)`` no longer rejects a day-of-month field that holds ``l`` or a
   ``W`` day. ``l`` is the month's own last day and a ``W`` day is clamped to it, so neither can
   name a day a month is too short for, but both were cross-validated as literal days:
