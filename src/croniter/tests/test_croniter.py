@@ -1589,9 +1589,7 @@ class CroniterTest(base.TestCase):
             self.assertEqual(croniter(expr, base).get_next(datetime), first, expr)
         # Same with an explicit non-leap strict_year: Feb 29 never occurs
         # in 2023, but the Mondays of February 2023 do.
-        self.assertTrue(
-            croniter.is_valid("0 0 29 2 1", strict=True, strict_year=2023)
-        )
+        self.assertTrue(croniter.is_valid("0 0 29 2 1", strict=True, strict_year=2023))
         # Controls: no weekday side to rescue the impossible day-of-month.
         # "*" and "?" leave day-of-week unrestricted, and the "#" / "L"
         # weekday forms intersect with day-of-month instead of unioning.
