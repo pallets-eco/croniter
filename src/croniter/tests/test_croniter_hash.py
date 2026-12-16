@@ -3,7 +3,7 @@ import unittest
 import uuid
 from datetime import datetime, timedelta
 
-from croniter import CroniterBadCronError, CroniterNotAlphaError, croniter
+from croniter import CroniterBadCronError, CroniterNotAlphaError, croniter, croniter_range
 from croniter.tests import base
 
 
@@ -113,6 +113,32 @@ class CroniterHashTest(CroniterHashBase):
             croniter("H(30-59)/10 * * * *", hash_id="hello").expanded[0], [30, 40, 50]
         )
 
+    def test_expand_accepts_str_hash_id(self):
+        """expand() must accept a str hash_id like the constructor and is_valid() do
+
+        The hash_id parameter is declared Optional[Union[bytes, str]] on every
+        entry point, but expand() used to pass the str through to crc32 and
+        raise a raw TypeError instead of encoding it.
+        """
+        self.assertEqual(
+            croniter.expand("H H * * *", hash_id="hello"),
+            croniter.expand("H H * * *", hash_id=b"hello"),
+        )
+        self.assertEqual(
+            croniter.expand("H H * * *", hash_id="hello")[0],
+            croniter("H H * * *", hash_id="hello").expanded,
+        )
+
+    def test_expand_rejects_invalid_hash_id_type(self):
+        """expand() must raise the library's own TypeError for bad hash_id types
+
+        The constructor says "hash_id must be bytes or UTF-8 string";
+        expand() used to leak binascii's low-level TypeError instead.
+        """
+        with self.assertRaises(TypeError) as ctx:
+            croniter.expand("H H * * *", hash_id=123)
+        self.assertEqual(str(ctx.exception), "hash_id must be bytes or UTF-8 string")
+
     def test_hash_division_offset_at_field_max(self):
         """Test a division whose hashed offset lands on the field maximum
 
@@ -198,6 +224,52 @@ class CroniterHashTest(CroniterHashBase):
                         seen.add(value)
                 self.assertEqual(sorted(seen), list(range(begin, end + 1)))
 
+    def test_hash_range_outside_field(self):
+        """A hashed or random range must lie inside its field.
+
+        The bounds were only checked through the value drawn from them, so
+        "H(0-99)" in the minute field was accepted for the hash ids landing on
+        0-59 and rejected for the rest, and is_valid("R(0-99) * * * *") changed
+        its answer from one call to the next.
+        """
+        for expr in [
+            "H(0-99) * * * *",
+            "* H(20-30) * * *",
+            "* * H(0-5) * *",
+            "* * H(0-20)/5 * *",
+            "* * * H(0-12) *",
+            "* * * * H(0-8)",
+            "* * * * * H(30-60)",
+            "0 0 1 1 * 0 H(1960-1980)",
+        ]:
+            with self.subTest(expr=expr):
+                for i in range(100):
+                    with self.assertRaises(CroniterBadCronError):
+                        croniter(expr, hash_id=str(i))
+                for _ in range(100):
+                    self.assertFalse(croniter.is_valid(expr.replace("H", "R")))
+        # 7 is Sunday in day-of-week, inside a hashed range as anywhere else.
+        for i in range(100):
+            self.assertTrue(croniter.is_valid("* * * * H(0-7)", hash_id=str(i)))
+
+    def test_is_valid_empty_hash_id(self):
+        """is_valid treats an empty hash_id like the constructor does"""
+        for expr in ("H H * * *", "@daily"):
+            with self.subTest(expr=expr):
+                croniter(expr, hash_id="")
+                self.assertTrue(croniter.is_valid(expr, hash_id=""))
+                self.assertTrue(croniter.is_valid(expr, hash_id=b""))
+        self.assertFalse(croniter.is_valid("H H * * *"))
+
+    def test_is_valid_falsy_non_string_hash_id(self):
+        """Falsy hash_id values of the wrong type are rejected, as in the constructor"""
+        for hash_id in (0, False, [], ()):
+            with self.subTest(hash_id=hash_id):
+                with self.assertRaises(TypeError):
+                    croniter("* * * * *", hash_id=hash_id)
+                with self.assertRaises(TypeError):
+                    croniter.is_valid("* * * * *", hash_id=hash_id)
+
     def test_hash_invalid_range(self):
         """Test validation logic for range_begin and range_end values"""
         try:
@@ -234,6 +306,23 @@ class CroniterHashTest(CroniterHashBase):
         """Test an invalid divisor type raises CroniterBadCronError"""
         with self.assertRaises(CroniterBadCronError):
             croniter("* * H/0 * *", self.epoch, hash_id=self.hash_id)
+
+    def test_hash_id_in_match_and_range(self):
+        """match, match_range and croniter_range take hash_id like the constructor"""
+        definition = "H H * * *"
+        fire = croniter(definition, self.epoch, hash_id=self.hash_id).get_next(datetime)
+        self.assertEqual(fire, datetime(2020, 1, 1, 11, 10))
+        for call in (
+            lambda **kw: croniter.match(definition, fire, **kw),
+            lambda **kw: croniter.match_range(definition, fire, fire, **kw),
+            lambda **kw: list(croniter_range(self.epoch, fire, definition, **kw)),
+        ):
+            with self.assertRaises(CroniterBadCronError):
+                call()
+            self.assertTrue(call(hash_id=self.hash_id))
+        self.assertEqual(
+            list(croniter_range(self.epoch, fire, definition, hash_id=self.hash_id)), [fire]
+        )
 
 
 class CroniterWordAliasTest(CroniterHashBase):
@@ -280,6 +369,31 @@ class CroniterWordAliasTest(CroniterHashBase):
         obj_yearly = croniter("@yearly", self.epoch, hash_id=self.hash_id)
         self.assertEqual(obj_annually.get_next(datetime), obj_yearly.get_next(datetime))
         self.assertEqual(obj_annually.get_next(datetime), obj_yearly.get_next(datetime))
+
+    def test_hash_word_second_at_beginning(self):
+        """second_at_beginning must not reorder the hashed expansion of a keyword"""
+        for keyword in (
+            "@midnight",
+            "@hourly",
+            "@daily",
+            "@weekly",
+            "@monthly",
+            "@yearly",
+            "@annually",
+        ):
+            with self.subTest(keyword=keyword):
+                obj = croniter(keyword, self.epoch, hash_id=self.hash_id)
+                obj_sab = croniter(
+                    keyword, self.epoch, hash_id=self.hash_id, second_at_beginning=True
+                )
+                self.assertEqual(obj_sab.expanded, obj.expanded)
+                for _ in range(3):
+                    self.assertEqual(obj_sab.get_next(datetime), obj.get_next(datetime))
+        # @hourly used to fire every minute of one weekday
+        obj = croniter("@hourly", self.epoch, hash_id=self.hash_id, second_at_beginning=True)
+        first = obj.get_next(datetime)
+        self.assertEqual(first, datetime(2020, 1, 1, 0, 10, 32))
+        self.assertEqual(obj.get_next(datetime), first + timedelta(hours=1))
 
 
 class CroniterHashExpanderBase(base.TestCase):

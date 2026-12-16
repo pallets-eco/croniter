@@ -48,9 +48,9 @@ A simple example::
     >>> print(iter.get_next(datetime))   # 2010-01-25 05:00:00
     >>>
     >>> iter = croniter('2 4 * * mon,fri', base)  # 04:02 on every Monday and Friday
-    >>> print(iter.get_next(datetime))   # 2010-01-26 04:02:00
-    >>> print(iter.get_next(datetime))   # 2010-01-30 04:02:00
-    >>> print(iter.get_next(datetime))   # 2010-02-02 04:02:00
+    >>> print(iter.get_next(datetime))   # 2010-01-29 04:02:00
+    >>> print(iter.get_next(datetime))   # 2010-02-01 04:02:00
+    >>> print(iter.get_next(datetime))   # 2010-02-05 04:02:00
     >>>
     >>> iter = croniter('2 4 1 * wed', base)  # 04:02 on every Wednesday OR on 1st day of month
     >>> print(iter.get_next(datetime))   # 2010-01-27 04:02:00
@@ -83,7 +83,9 @@ entries. Default option is the cron behaviour, which connects those
 values using **OR**. If the switch is set to False, the values are connected
 using **AND**. This behaves like fcron and enables you to e.g. define a job that
 executes each 2nd Friday of a month by setting the days of month and the
-weekday.
+weekday. The ``W`` (nearest weekday), ``#`` (nth day of week) and ``L`` (last
+day of week, as in ``L5``) day forms are exempt: they always **intersect** with
+the other restricted day field, whatever ``day_or`` is.
 ::
 
     >>> def get_next(self, ret_type=float)
@@ -210,6 +212,19 @@ by combining a day range with a weekday::
     >>> print(iter.get_next(datetime))   # 2024-10-01 01:01:00
     >>> print(iter.get_next(datetime))   # 2024-11-05 01:01:00
 
+The special day forms intersect either way: ``W`` (nearest weekday, as in
+``15w``), ``#`` (nth day of week, as in ``fri#2``) and ``L`` (last day of week,
+as in ``L5``) always combine with a restricted sibling day field using **AND**,
+whatever ``day_or`` is. An impossible combination, such as ``0 0 1-7 * L5``,
+raises ``CroniterBadDateError`` instead of firing the sides separately::
+
+    >>> # nearest weekday to the 2nd, only when it is a Wednesday
+    >>> iter = croniter('0 0 2w * 3', datetime(2025, 2, 1))
+    >>> print(iter.get_next(datetime))   # 2025-04-02 00:00:00
+    >>> # last Friday of the month, only when it falls on the 25th to the 27th
+    >>> iter = croniter('0 0 25-27 * L5', datetime(2026, 1, 1))
+    >>> print(iter.get_next(datetime))   # 2026-02-27 00:00:00
+
 Vixie cron bug compatibility
 ----------------------------
 
@@ -307,6 +322,31 @@ Every field re-bases, including the optional seconds and years fields. Seconds
 take their phase from the start time's second. Day-of-month, month and year do
 not start at zero, so they take theirs from the field minimum rather than from
 the value itself.
+
+**Only the phase moves.** A field that declares its own range keeps both of its
+bounds, and the phase is moved *into* that range::
+
+    >>> croniter('10-50/15 * * * *', datetime(2024, 7, 11, 10, 7), expand_from_start_time=True).expanded[0]
+    [22, 37]
+    >>> croniter('10-50/15 * * * *', datetime(2024, 7, 11, 10, 7)).expanded[0]
+    [10, 25, 40]
+
+Three consequences of moving a phase inside a fixed window are worth stating.
+A re-based range can hold one period fewer than the default expansion does —
+``10-20/7`` is ``10,17`` by default and ``14`` alone from a start at minute 7.
+Where no value of the phase falls inside the range at all, the expression is
+honoured as written, so an expansion is never empty. And a range whose bounds
+wrap — ``6-0`` in day-of-week, Saturday and Sunday — has no single in-range
+phase, so it too is left as written.
+
+An equal range means the whole cycle (see `Note about Ranges`_), and that cycle
+takes its phase from ``start_time`` like any other, so the two spellings of one
+schedule agree::
+
+    >>> croniter('0 0 1 1-1/3 *', datetime(2024, 2, 15), expand_from_start_time=True).expanded[3]
+    [2, 5, 8, 11]
+    >>> croniter('0 0 1 */3 *', datetime(2024, 2, 15), expand_from_start_time=True).expanded[3]
+    [2, 5, 8, 11]
 
 The phase is read from ``start_time`` in **its own timezone**, so a
 timezone-aware start time phases on the local wall clock, not on its UTC form::
@@ -446,6 +486,10 @@ This allows, for example, for an even distribution of differently-named jobs wit
     >>> itr.get_next(datetime)
     datetime.datetime(2021, 4, 10, 20, 52)
 
+``hash_id`` is also accepted by ``is_valid``, ``expand``, ``match``, ``match_range`` and
+``croniter_range``, and is required there too: a hashed expression cannot be evaluated
+without it.
+
 
 Random expressions
 ==================
@@ -483,7 +527,9 @@ cycle**, not the single value it names. This applies in every field::
 
 So ``Jan-Jan`` is every month, not January. A step is applied across that whole
 cycle, so ``1-1/3`` in the month field is January, April, July and October. To
-name a single value, write it on its own — ``1`` or ``JAN``.
+name a single value, write it on its own — ``1`` or ``JAN``. Under
+``expand_from_start_time`` that cycle takes its phase from the start time, like
+the ``*/3`` spelling of the same schedule.
 
 Note about Sunday
 =================
@@ -525,11 +571,10 @@ To 2.0.0
 
 Develop this package
 ====================
-.. warning::
+.. note::
 
-   Building this project currently requires Python ``>=3.10`` because the pinned
-   ``hatchling`` build backend version requires it.
-   The package itself still supports Python ``>=3.9`` at runtime once installed.
+   croniter requires Python ``>=3.11``, both to build and to run.
+   Python 3.9 and 3.10 are no longer supported: both have reached their end of life.
 
 
 Clone the repository

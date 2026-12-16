@@ -2,7 +2,7 @@
 
 import unittest
 import zoneinfo
-from datetime import datetime
+from datetime import date, datetime
 
 import pytz
 
@@ -224,6 +224,124 @@ class CroniterRangeTest(base.TestCase):
         self.assertEqual(
             [(d.month, d.day) for d in fwd],
             [(2, 1), (2, 8), (2, 15), (2, 22)],
+        )
+
+    def test_fold_does_not_truncate_the_range(self):
+        """Both bounds sit in the repeated hour, so the wall clock runs backwards."""
+        tz = zoneinfo.ZoneInfo("Australia/Sydney")
+        start = datetime(2019, 4, 7, 2, 22, tzinfo=tz)  # +11:00, UTC 15:22
+        stop = datetime(2019, 4, 7, 2, 26, tzinfo=tz, fold=1)  # +10:00, UTC 16:26
+        fwd = list(croniter_range(start, stop, "*/13 * * * *"))
+        self.assertEqual(
+            [d.isoformat() for d in fwd],
+            [
+                "2019-04-07T02:26:00+11:00",
+                "2019-04-07T02:39:00+11:00",
+                "2019-04-07T02:52:00+11:00",
+                "2019-04-07T02:00:00+10:00",
+                "2019-04-07T02:13:00+10:00",
+                "2019-04-07T02:26:00+10:00",
+            ],
+        )
+        excl = list(croniter_range(start, stop, "*/13 * * * *", exclude_ends=True))
+        self.assertEqual([d.isoformat() for d in excl], [d.isoformat() for d in fwd[:-1]])
+
+    def test_offset_change_does_not_yield_outside_the_range(self):
+        """Bounds straddling spring-forward carry different offsets; fold is not involved."""
+        tz = zoneinfo.ZoneInfo("Europe/London")
+        lower = datetime(2018, 3, 25, 1, 15, tzinfo=tz)  # GMT, UTC 01:15
+        upper = datetime(2018, 3, 25, 5, 0, tzinfo=tz)  # BST, UTC 04:00
+        rev = list(croniter_range(upper, lower, "0 * * * *"))
+        self.assertEqual(
+            [d.isoformat() for d in rev],
+            [
+                "2018-03-25T05:00:00+01:00",
+                "2018-03-25T04:00:00+01:00",
+                "2018-03-25T03:00:00+01:00",
+            ],
+        )
+
+    def test_direction_follows_the_instants_not_the_wall_clock(self):
+        """stop is after start in real time but earlier on the wall clock."""
+        tz = zoneinfo.ZoneInfo("Australia/Sydney")
+        start = datetime(2019, 4, 7, 2, 39, tzinfo=tz)  # +11:00, UTC 15:39
+        stop = datetime(2019, 4, 7, 2, 26, tzinfo=tz, fold=1)  # +10:00, UTC 16:26
+        fwd = list(croniter_range(start, stop, "*/13 * * * *"))
+        self.assertEqual(
+            [d.isoformat() for d in fwd],
+            [
+                "2019-04-07T02:39:00+11:00",
+                "2019-04-07T02:52:00+11:00",
+                "2019-04-07T02:00:00+10:00",
+                "2019-04-07T02:13:00+10:00",
+                "2019-04-07T02:26:00+10:00",
+            ],
+        )
+
+    def test_date_bounds(self):
+        days = [datetime(2020, 1, 1), datetime(2020, 1, 2), datetime(2020, 1, 3)]
+        fwd = list(croniter_range(date(2020, 1, 1), date(2020, 1, 3), "0 0 * * *"))
+        self.assertEqual(fwd, days)
+        rev = list(croniter_range(date(2020, 1, 3), date(2020, 1, 1), "0 0 * * *"))
+        self.assertEqual(rev, days[::-1])
+
+    def test_expand_from_start_time_phases_on_the_requested_start(self):
+        # The microsecond the ends-inclusive nudge takes off the start used to reach
+        # the expansion, so */15 phased on minute 59 of the previous day.
+        start = datetime(2024, 1, 1, 0, 0)
+        stop = datetime(2024, 1, 1, 1, 0)
+        fwd = list(croniter_range(start, stop, "*/15 * * * *", expand_from_start_time=True))
+        self.assertEqual(
+            fwd,
+            [
+                datetime(2024, 1, 1, 0, 0),
+                datetime(2024, 1, 1, 0, 15),
+                datetime(2024, 1, 1, 0, 30),
+                datetime(2024, 1, 1, 0, 45),
+                datetime(2024, 1, 1, 1, 0),
+            ],
+        )
+        self.assertEqual(
+            croniter("*/15 * * * *", start, expand_from_start_time=True).expanded[0],
+            [0, 15, 30, 45],
+        )
+
+    def test_expand_from_start_time_keeps_the_start_of_an_hour_cycle(self):
+        # Same shift one field up: hours phased on 23 and the interval came back
+        # empty although the start itself is a fire time.
+        start = datetime(2024, 1, 1, 0, 0)
+        stop = datetime(2024, 1, 1, 2, 0)
+        fwd = list(croniter_range(start, stop, "0 */5 * * *", expand_from_start_time=True))
+        self.assertEqual(fwd, [datetime(2024, 1, 1, 0, 0)])
+
+    def test_expand_from_start_time_with_excluded_ends(self):
+        # exclude_ends does not nudge the start, so this one was right before and
+        # has to stay right.
+        start = datetime(2024, 1, 1, 0, 7)
+        stop = datetime(2024, 1, 1, 1, 7)
+        fwd = list(
+            croniter_range(
+                start, stop, "*/15 * * * *", exclude_ends=True, expand_from_start_time=True
+            )
+        )
+        self.assertEqual(
+            fwd,
+            [
+                datetime(2024, 1, 1, 0, 22),
+                datetime(2024, 1, 1, 0, 37),
+                datetime(2024, 1, 1, 0, 52),
+            ],
+        )
+
+    def test_expand_from_start_time_with_date_bounds(self):
+        # A date start is not a datetime until the nudge makes it one, so the
+        # expansion takes the midnight of the requested day.
+        start, stop = date(2024, 1, 1), date(2024, 1, 2)
+        expected = [datetime(2024, 1, 1, h) for h in (0, 5, 10, 15, 20)] + [datetime(2024, 1, 2)]
+        self.assertEqual(list(croniter_range(start, stop, "0 */5 * * *")), expected)
+        self.assertEqual(
+            list(croniter_range(start, stop, "0 */5 * * *", expand_from_start_time=True)),
+            expected,
         )
 
     def test_year_range(self):

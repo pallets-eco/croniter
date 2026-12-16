@@ -1,8 +1,13 @@
 #!/usr/bin/env python
 
+import numbers
+import os
+import random
+import subprocess
+import sys
 import unittest
 import zoneinfo
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from functools import partial
 from time import sleep
 
@@ -12,9 +17,11 @@ import pytz
 from croniter import (
     CroniterBadCronError,
     CroniterBadDateError,
+    CroniterBadTypeRangeError,
     CroniterNotAlphaError,
     CroniterUnsupportedSyntaxError,
     croniter,
+    croniter_range,
     datetime_to_timestamp,
 )
 from croniter.croniter import VALID_LEN_EXPRESSION
@@ -22,6 +29,36 @@ from croniter.tests import base
 
 
 class CroniterTest(base.TestCase):
+    def test_issue_312_iter_returns_a_generator(self):
+        base = datetime(2024, 1, 15, 10, 30)
+        c = croniter("*/15 * * * *", base)
+        it = c.iter(datetime)
+        self.assertEqual(
+            [next(it) for _ in range(3)],
+            [
+                datetime(2024, 1, 15, 10, 45),
+                datetime(2024, 1, 15, 11, 0),
+                datetime(2024, 1, 15, 11, 15),
+            ],
+        )
+        # the direction follows _is_prev, like the object's own iteration
+        c_prev = croniter("*/15 * * * *", base, is_prev=True)
+        self.assertEqual(next(c_prev.iter(datetime)), datetime(2024, 1, 15, 10, 15))
+        # arguments are forwarded, not silently dropped
+        self.assertIsInstance(next(c.iter(datetime)), datetime)
+
+    def test_issue_313_get_prev_rejects_start_time_with_expand_from_start_time(self):
+        c = croniter("*/15 * * * *", datetime(2024, 1, 15, 10, 30), expand_from_start_time=True)
+        with self.assertRaises(ValueError) as ctx:
+            c.get_prev(datetime, start_time=datetime(2024, 2, 1))
+        self.assertIn("expand_from_start_time", str(ctx.exception))
+        # The generators share the guard: it fires on their first step.
+        for gen in (c.all_next, c.all_prev):
+            with self.assertRaises(ValueError):
+                next(gen(datetime, start_time=datetime(2024, 2, 1)))
+        # Without a start_time, iteration is unaffected.
+        self.assertEqual(c.get_next(datetime), datetime(2024, 1, 15, 10, 45))
+
     def test_second_sec(self):
         base = datetime(2012, 4, 6, 13, 26, 10)
         itr = croniter("* * * * * 15,25", base)
@@ -202,6 +239,31 @@ class CroniterTest(base.TestCase):
         self.assertEqual(n3.day, 29)
         self.assertEqual(n3.year, 2010)
 
+    def test_nth_weekday_numeric_range(self):
+        # Numeric weekday ranges with '#' must parse exactly like the equivalent
+        # name ranges: digits and names are interchangeable everywhere else
+        # ('1-3' == 'mon-wed', '7' == 'sun'), but '1-3#2' used to be rejected
+        # with CroniterNotAlphaError while 'mon-wed#2' worked.
+        self.assertEqual(
+            croniter.expand("0 0 * * 1-3#2"),
+            croniter.expand("0 0 * * mon-wed#2"),
+        )
+        self.assertEqual(
+            croniter.expand("0 0 * * 0-6#2"),
+            croniter.expand("0 0 * * sun-sat#2"),
+        )
+        self.assertTrue(croniter.is_valid("0 0 * * 1-3#2"))
+        self.assertFalse(croniter.is_valid("0 0 * * 1-9#2"))
+
+        base = datetime(2010, 2, 25)
+        itr = croniter("0 0 * * 1-3#2", base, ret_type=datetime)
+        n1 = itr.get_next()
+        self.assertEqual((n1.month, n1.day), (3, 8))  # 2nd Monday of March 2010
+        n2 = itr.get_next()
+        self.assertEqual((n2.month, n2.day), (3, 9))  # 2nd Tuesday of March 2010
+        n3 = itr.get_next()
+        self.assertEqual((n3.month, n3.day), (3, 10))  # 2nd Wednesday of March 2010
+
     def test_weekday_day_or_with_impossible_day_of_month(self):
         # A day-of-month that never occurs in the given month does not
         # invalidate the expression -- the day-of-week half of the union
@@ -221,6 +283,47 @@ class CroniterTest(base.TestCase):
         self.assertEqual(
             [(d.year, d.month, d.day) for d in got],
             [(2026, 2, 22), (2026, 2, 15), (2026, 2, 8)],
+        )
+
+    def test_date_arithmetic_past_calendar_bounds_raises_croniter_error(self):
+        # Searching past datetime.max or before datetime.min must surface the
+        # documented CroniterBadDateError, not a bare OverflowError or ValueError.
+        for expr in ("* * * * *", "0 0 1 * *"):
+            itr = croniter(expr, datetime(9999, 12, 31, 23, 59))
+            with self.assertRaises(CroniterBadDateError, msg=expr):
+                itr.get_next(datetime)
+
+            itr = croniter(expr, datetime(1, 1, 1, 0, 0))
+            with self.assertRaises(CroniterBadDateError, msg=expr):
+                itr.get_prev(datetime)
+
+    def test_year_wrap_past_calendar_bounds_raises_croniter_error(self):
+        # The next leap day after 9996-02-29 is in 10004, past datetime.max.
+        itr = croniter("0 0 29 2 *", datetime(9996, 3, 1))
+        with self.assertRaises(CroniterBadDateError) as ctx:
+            itr.get_next(datetime)
+        self.assertEqual(str(ctx.exception), "failed to find next date")
+
+        itr = croniter("0 0 29 2 *", datetime(4, 2, 29))
+        with self.assertRaises(CroniterBadDateError) as ctx:
+            itr.get_prev(datetime)
+        self.assertEqual(str(ctx.exception), "failed to find prev date")
+
+    def test_day_or_survives_step_syntax_in_sibling_field(self):
+        # "*/5" contains a literal "*" but restricts day-of-month, so the day_or
+        # union still applies and the schedule fires every day.
+        itr = croniter("0 0 */5 * 0-6", datetime(2026, 11, 9))
+        got = [itr.get_next(datetime) for _ in range(3)]
+        self.assertEqual(
+            [(d.year, d.month, d.day) for d in got],
+            [(2026, 11, 10), (2026, 11, 11), (2026, 11, 12)],
+        )
+        # Same the other way round: a "*/2" day-of-week next to a full day-of-month.
+        itr = croniter("0 0 1-31 * */2", datetime(2026, 11, 9))
+        got = [itr.get_next(datetime) for _ in range(3)]
+        self.assertEqual(
+            [(d.year, d.month, d.day) for d in got],
+            [(2026, 11, 10), (2026, 11, 11), (2026, 11, 12)],
         )
 
     def test_impossible_day_of_month_alone_still_raises(self):
@@ -251,6 +354,46 @@ class CroniterTest(base.TestCase):
     def test_nearest_weekday_with_restricted_day_of_week_still_raises(self):
         # Same for 'W', which is carried by self.nearest_weekday.
         itr = croniter("0 0 31w 2 0", datetime(2026, 1, 1))
+        with self.assertRaises(CroniterBadDateError):
+            itr.get_next(datetime)
+
+    def test_nearest_weekday_with_restricted_day_of_week_is_intersection(self):
+        # The union split is only clean while both day fields are plain
+        # operands, so a satisfiable 'W' combination must intersect, as the
+        # unsatisfiable ones already raise. '2w' in February 2025 is Monday
+        # the 3rd, which is no Wednesday, so the first '2w' Wednesday is
+        # April the 2nd; firing on Monday the 3rd would drop the
+        # day-of-week restriction outright.
+        itr = croniter("0 0 2w * 3", datetime(2025, 2, 1))
+        self.assertEqual(itr.get_next(datetime), datetime(2025, 4, 2))
+        itr = croniter("0 0 2w * 3", datetime(2025, 5, 1))
+        self.assertEqual(itr.get_prev(datetime), datetime(2025, 4, 2))
+
+    def test_nth_weekday_with_restricted_day_of_month_is_intersection(self):
+        # Same intersection for '#' with a restricted day-of-month: the 13th
+        # that is also the 2nd Friday. The 2nd Friday of January alone must
+        # not fire just because the day-of-month side was dropped from the
+        # union; Friday 2026-02-13 is the first day satisfying both.
+        itr = croniter("0 0 13 * fri#2", datetime(2026, 1, 1))
+        self.assertEqual(itr.get_next(datetime), datetime(2026, 2, 13))
+        self.assertEqual(itr.get_next(datetime), datetime(2026, 3, 13))
+        self.assertEqual(itr.get_next(datetime), datetime(2026, 11, 13))
+        itr = croniter("0 0 13 * fri#2", datetime(2026, 12, 1))
+        self.assertEqual(itr.get_prev(datetime), datetime(2026, 11, 13))
+
+    def test_last_weekday_with_restricted_day_of_month_is_intersection(self):
+        # 'L' is carried by nth_weekday_of_month like '#', so it intersects
+        # with a restricted day-of-month too. The last Friday of January 2026
+        # is the 30th, so the first last Friday on the 25th to the 27th is
+        # February the 27th; a union would fire on January the 25th.
+        itr = croniter("0 0 25-27 * L5", datetime(2026, 1, 1))
+        self.assertEqual(itr.get_next(datetime), datetime(2026, 2, 27))
+        self.assertEqual(itr.get_next(datetime), datetime(2026, 3, 27))
+        self.assertEqual(itr.get_next(datetime), datetime(2026, 6, 26))
+        itr = croniter("0 0 25-27 * L5", datetime(2026, 9, 1))
+        self.assertEqual(itr.get_prev(datetime), datetime(2026, 6, 26))
+        # A last weekday never falls in the first week, so this never fires.
+        itr = croniter("0 0 1-7 * L5", datetime(2026, 1, 1))
         with self.assertRaises(CroniterBadDateError):
             itr.get_next(datetime)
 
@@ -375,6 +518,14 @@ class CroniterTest(base.TestCase):
         self.assertEqual(n2.month, 9)
         self.assertEqual(n2.day, 30)
 
+    def test_last_day_of_month_in_list_of_31_entries(self):
+        # "L" is not a day number, so 30 days plus "L" must not collapse to "*".
+        itr = croniter("0 0 2-31,L * *", datetime(2024, 1, 30))
+        days = [itr.get_next(datetime) for _ in range(3)]
+        self.assertEqual([(d.month, d.day) for d in days], [(1, 31), (2, 2), (2, 3)])
+        self.assertFalse(croniter.match("0 0 1-29,31,L * *", datetime(2024, 1, 30)))
+        self.assertTrue(croniter.match("0 0 1-29,31,L * *", datetime(2024, 4, 30)))
+
     def test_prev_last_day_of_month(self):
         base = datetime(2009, 12, 31, hour=20)
         itr = croniter("0 0 l * *", base)
@@ -459,6 +610,9 @@ class CroniterTest(base.TestCase):
         self.assertEqual(croniter("0 0 * 1 0-6").expanded[dow], wildcard)
         self.assertEqual(croniter("0 0 * 1 0-6,sat#3").expanded[dow], wildcard)
         self.assertEqual(croniter("0 0 1 1 0 0-59").expanded[s], wildcard)
+        # A "*/N" sibling field is not the bare wildcard either.
+        self.assertEqual(croniter("0 0 */5 1 0-6").expanded[dow], [0, 1, 2, 3, 4, 5, 6])
+        self.assertEqual(croniter("0 0 1-31 1 */1").expanded[d], list(range(1, 32)))
         # Real life examples
         self.assertEqual(croniter("30 1-12,0,10-23 15-21 * fri").expanded[h], wildcard)
         self.assertEqual(croniter("30 1-23,0 15-21 * fri").expanded[h], wildcard)
@@ -551,13 +705,12 @@ class CroniterTest(base.TestCase):
         # hierarchy, so nothing catching CroniterError ever saw it. That fix made
         # the field reachable; this pins the value it reaches.
         self.assertEqual(efst("* * * * * 59/15", 5), [59])
-        # Re-basing is untouched for every token that really does describe a cycle,
-        # including stepped starts below the maximum. Whether an explicit lower bound
-        # ought to survive re-basing at all is a separate question, deliberately not
-        # answered here: "45/15" keeps its existing behaviour.
+        # Re-basing still supplies the phase for every token that describes a cycle.
+        # Where that phase falls below an explicitly written start it is advanced into
+        # range -- see test_expand_from_start_time_respects_declared_bounds.
         self.assertEqual(efst("*/15 * * * *", m), [7, 22, 37, 52])
         self.assertEqual(efst("5/15 * * * *", m), [7, 22, 37, 52])
-        self.assertEqual(efst("45/15 * * * *", m), [7, 22, 37, 52])
+        self.assertEqual(efst("45/15 * * * *", m), [52])
 
     def test_step_of_one_from_field_max(self):
         """ "{max}/1" is the start alone, where it used to be the whole field.
@@ -570,6 +723,43 @@ class CroniterTest(base.TestCase):
         self.assertEqual(croniter("59/1 * * * *").expanded[m], [59])
         # A wildcard is still the way to say "every".
         self.assertEqual(croniter("* * * * */1").expanded[dow], ["*"])
+
+    def test_last_day_as_a_range_upper_bound(self):
+        """A day-of-month "{start}-l" starting on the 31st is the 31st, not the field.
+
+        "{start}-l" is rewritten to "{start}-31" before the bounds are compared, so at
+        day 31 the two collide and the token becomes indistinguishable from an
+        explicitly written equal range, which croniter expands to the whole cycle.
+        "0 0 31-l * *" therefore fired every day and "31-l/2" every second day. Same
+        collision as "59/15", reached through the other rewrite.
+        """
+        dom, dow = 2, 4
+        self.assertEqual(croniter("0 0 31-l * *").expanded[dom], [31])
+        self.assertEqual(croniter("0 0 31-L * *").expanded[dom], [31])
+        self.assertEqual(croniter("0 0 31-l/1 * *").expanded[dom], [31])
+        self.assertEqual(croniter("0 0 31-l/2 * *").expanded[dom], [31])
+        itr = croniter("0 0 31-l * *", datetime(2024, 1, 1))
+        self.assertEqual(
+            [itr.get_next(datetime) for _ in range(3)],
+            [datetime(2024, 1, 31), datetime(2024, 3, 31), datetime(2024, 5, 31)],
+        )
+        # The rewrite only collides at the maximum; every other start is unchanged.
+        self.assertEqual(croniter("0 0 30-l * *").expanded[dom], [30, 31])
+        self.assertEqual(croniter("0 0 29-l * *").expanded[dom], [29, 30, 31])
+        self.assertEqual(croniter("0 0 15-l/5 * *").expanded[dom], [15, 20, 25, 30])
+        self.assertEqual(croniter("0 0 1-l * *").expanded[dom], ["*"])
+        # A single point has no cycle, so re-basing leaves it alone here too.
+        self.assertEqual(
+            croniter(
+                "0 0 31-l * *", start_time=datetime(2024, 7, 11), expand_from_start_time=True
+            ).expanded[dom],
+            [31],
+        )
+        # An equal range written as one still means the whole cycle, and so does a
+        # day-of-week "0-7", whose 7-to-0 alias collides the same way but where the
+        # whole field is what the spelling means.
+        self.assertEqual(croniter("0 0 31-31 * *").expanded[dom], ["*"])
+        self.assertEqual(croniter("0 0 * * 0-7").expanded[dow], ["*"])
 
     def test_block_dup_ranges(self):
         """Ensure that duplicate/overlapping ranges are squashed"""
@@ -1279,6 +1469,78 @@ class CroniterTest(base.TestCase):
         self.assertFalse(croniter.is_valid("* * * janu-jun *"))
         self.assertTrue(croniter.is_valid("H 0 * * *", hash_id="abc"))
 
+    def test_non_ascii_digits_rejected(self):
+        # `\d` and `int()` both accept any Unicode decimal digit, so Arabic-Indic,
+        # fullwidth or mathematical digits used to parse as their ASCII values.
+        for expr in (
+            "٥ * * * *",  # ARABIC-INDIC DIGIT FIVE
+            "０ ０ * * *",  # FULLWIDTH DIGIT ZERO
+            "\U0001d7d3 * * * *",  # MATHEMATICAL BOLD DIGIT FIVE
+            "*/١٥ * * * *",
+            "1-١٠ * * * *",
+            "0 0 ١٥w * *",
+            "0 0 * * 1#٢",
+            "0 0 * * l٥",
+            "H(٠-٢٩) * * * *",
+        ):
+            self.assertFalse(croniter.is_valid(expr, hash_id="abc"), expr)
+            self.assertRaises(
+                CroniterBadCronError, croniter, expr, datetime(2020, 1, 1), hash_id="abc"
+            )
+
+    def test_non_ascii_whitespace_rejected(self):
+        # `str.split()` splits on any Unicode whitespace, so a no-break space or an
+        # ideographic space used to separate fields the way a space does.
+        for expr in (
+            "0\u00a00 * * *",  # NO-BREAK SPACE
+            "0\u30000 * * *",  # IDEOGRAPHIC SPACE
+            "0\u20030 * * *",  # EM SPACE
+            "0\u00850 * * *",  # NEXT LINE
+            "0 0 * * *\u00a0",
+        ):
+            self.assertFalse(croniter.is_valid(expr), expr)
+            self.assertRaises(CroniterBadCronError, croniter, expr, datetime(2020, 1, 1))
+        # ASCII whitespace still separates fields, repeated or around the expression.
+        self.assertTrue(croniter.is_valid(" 0\t0  *\n* *\n"))
+
+    def test_start_time_type_validation(self):
+        # A non-datetime/non-number start_time must be rejected up front, not
+        # stored raw to blow up later inside get_next()/get_prev().
+        for bad in (date(2026, 1, 1), "2026-01-01", timezone.utc, ["2026-01-01"], object()):
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter("0 0 * * *", start_time=bad)
+        # datetime, int, float and None (defaults to now) stay accepted.
+        croniter("0 0 * * *", start_time=datetime(2026, 1, 1))
+        croniter("0 0 * * *", start_time=1767139200)
+        croniter("0 0 * * *", start_time=1767139200.5)
+        it = croniter("0 0 * * *")
+        self.assertIsInstance(it.get_next(datetime), datetime)
+        it = croniter("0 0 * * *", start_time=datetime(2026, 1, 1))
+        it.set_current(datetime(2026, 2, 1), force=True)
+        with self.assertRaises(CroniterBadTypeRangeError):
+            it.set_current("2026-03-01", force=True)
+        it.set_current(None, force=True)  # None is a no-op
+
+        # Numeric types registered with the numbers ABCs but not subclassing
+        # int/float, such as numpy.int64, are timestamps too.
+        class Timestamp:
+            pass
+
+        numbers.Integral.register(Timestamp)
+        ts = Timestamp()
+        it.set_current(ts, force=True)
+        self.assertIs(it.cur, ts)
+
+    def test_non_string_expression_type(self):
+        # Non-str expressions must raise croniter's own type error instead of
+        # leaking a raw AttributeError/TypeError from inside the parser.
+        for bad in (123, None, 2.5, b"0 0 * * *", ["0", "0", "*", "*", "*"], object()):
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter(bad)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter.expand(bad)
+            self.assertFalse(croniter.is_valid(bad), bad)
+
     def test_is_valid_strict(self):
         # Feb 31 - never exists
         self.assertTrue(croniter.is_valid("0 0 31 2 *"))
@@ -1347,6 +1609,25 @@ class CroniterTest(base.TestCase):
         self.assertTrue(croniter.is_valid("0 0 31 1 *", strict=True, strict_year=2023))
         # strict_year without strict has no effect (backward compatible)
         self.assertTrue(croniter.is_valid("0 0 31 2 *", strict_year=2024))
+
+    def test_is_valid_strict_last_day_and_nearest_weekday(self):
+        # "l" is the month's own last day and a "W" day is clamped to it, so a day
+        # field holding either resolves in every month and stays valid. Each
+        # expression below has a fire time, which is what the check used to reject.
+        base = datetime(2024, 1, 1)
+        for expr, first in (
+            ("0 0 30,l 2 *", datetime(2024, 2, 29)),
+            ("0 0 31,l 2 *", datetime(2024, 2, 29)),
+            ("0 0 31w 2 *", datetime(2024, 2, 29)),
+            ("0 0 31w 4 *", datetime(2024, 4, 30)),
+            ("0 0 31w 2,4 *", datetime(2024, 2, 29)),
+        ):
+            self.assertTrue(croniter.is_valid(expr, strict=True), expr)
+            self.assertEqual(croniter(expr, base).get_next(datetime), first, expr)
+        # A literal day the month is too short for is still rejected
+        self.assertFalse(croniter.is_valid("0 0 30 2 *", strict=True))
+        self.assertFalse(croniter.is_valid("0 0 30,31 2 *", strict=True))
+        self.assertFalse(croniter.is_valid("0 0 31 4 *", strict=True))
 
     def test_nearest_weekday_basic(self):
         # 15W: nearest weekday to the 15th
@@ -1835,6 +2116,207 @@ class CroniterTest(base.TestCase):
             ],
         )
 
+    def test_dst_negative_dst_zone_ambiguous_pytz(self):
+        """Test Europe/Dublin (negative DST encoding) fall-back ambiguity.
+
+        On 2019-10-27 local 01:00 occurs twice (IST +01:00 first, then
+        GMT +00:00), so both instants are valid fire times for an hourly
+        schedule. croniter used to raise AssertionError from the pytz
+        ambiguous-time handling instead of enumerating them.
+        """
+        tz = pytz.timezone("Europe/Dublin")
+        start = tz.localize(datetime(2019, 10, 26, 12, 0))
+        it = croniter("0 1 * * *", start)
+        ret = [
+            it.get_next(datetime).isoformat(),
+            it.get_next(datetime).isoformat(),
+            it.get_next(datetime).isoformat(),
+        ]
+        self.assertEqual(
+            ret,
+            [
+                "2019-10-27T01:00:00+01:00",
+                "2019-10-27T01:00:00+00:00",
+                "2019-10-28T01:00:00+00:00",
+            ],
+        )
+
+    def test_dst_gap_shift_is_not_a_fire_time(self):
+        """Lord Howe jumps forward by 30 minutes: 02:00 (+10:30) -> 02:30 (+11:00).
+
+        For the hourly schedule ``0 * * * *`` the 02:00 slot does not exist on
+        2019-10-06, and the alternative resolution walks forward to 02:30,
+        which the expression does not name (minute 30 vs minute 0). Before the
+        fix every one of ``get_next``, ``get_prev``, ``match`` and
+        ``croniter_range`` could surface that manufactured 02:30 as a fire
+        time; they must now all skip it.
+        """
+        tz = zoneinfo.ZoneInfo("Australia/Lord_Howe")
+
+        # ``get_next`` from 01:43 already returned 03:00 on main, but from
+        # 01:03 main returned the gap-shifted 02:30+11:00. Cover both paths.
+        nxt_from_late = croniter("0 * * * *", datetime(2019, 10, 6, 1, 43, tzinfo=tz)).get_next(
+            datetime
+        )
+        self.assertEqual(nxt_from_late.isoformat(), "2019-10-06T03:00:00+11:00")
+
+        nxt = croniter("0 * * * *", datetime(2019, 10, 6, 1, 3, tzinfo=tz)).get_next(datetime)
+        self.assertEqual(nxt.isoformat(), "2019-10-06T03:00:00+11:00")
+
+        prv = croniter("0 * * * *", nxt).get_prev(datetime)
+        self.assertEqual(prv.isoformat(), "2019-10-06T01:00:00+10:30")
+        self.assertLess(prv, datetime(2019, 10, 6, 1, 3, tzinfo=tz))
+
+        self.assertFalse(croniter.match("0 * * * *", datetime(2019, 10, 6, 2, 30, tzinfo=tz)))
+        # 02:30 is a legitimate fire time when the expression names minute 30.
+        self.assertTrue(croniter.match("0,30 * * * *", datetime(2019, 10, 6, 2, 30, tzinfo=tz)))
+
+        # ``croniter_range`` walks the same _calc code through the gap and
+        # must not list 02:30 either, forward or reverse.
+        forward = [
+            r.isoformat()
+            for r in croniter_range(
+                datetime(2019, 10, 6, 0, 0, tzinfo=tz),
+                datetime(2019, 10, 6, 5, 0, tzinfo=tz),
+                "0 * * * *",
+            )
+        ]
+        self.assertEqual(
+            forward,
+            [
+                "2019-10-06T00:00:00+10:30",
+                "2019-10-06T01:00:00+10:30",
+                "2019-10-06T03:00:00+11:00",
+                "2019-10-06T04:00:00+11:00",
+                "2019-10-06T05:00:00+11:00",
+            ],
+        )
+        self.assertNotIn("2019-10-06T02:30:00+11:00", forward)
+
+        reverse = [
+            r.isoformat()
+            for r in croniter_range(
+                datetime(2019, 10, 6, 5, 0, tzinfo=tz),
+                datetime(2019, 10, 6, 0, 0, tzinfo=tz),
+                "0 * * * *",
+            )
+        ]
+        self.assertEqual(
+            reverse,
+            [
+                "2019-10-06T05:00:00+11:00",
+                "2019-10-06T04:00:00+11:00",
+                "2019-10-06T03:00:00+11:00",
+                "2019-10-06T01:00:00+10:30",
+                "2019-10-06T00:00:00+10:30",
+            ],
+        )
+        self.assertNotIn("2019-10-06T02:30:00+11:00", reverse)
+
+    def test_dst_gap_shift_is_not_a_fire_time_pytz(self):
+        """Lord Howe jumps forward by 30 minutes: 02:00 (+10:30) -> 02:30 (+11:00).
+
+        Same schedule as the zoneinfo variant: the gap-shifted 02:30 wall
+        clock must not be reported by ``get_next``, ``get_prev``,
+        ``match`` or ``croniter_range`` as a fire time of ``0 * * * *``.
+        """
+        tz = pytz.timezone("Australia/Lord_Howe")
+        start = tz.localize(datetime(2019, 10, 6, 1, 43))
+        nxt = croniter("0 * * * *", start).get_next(datetime)
+        self.assertEqual(nxt.isoformat(), "2019-10-06T03:00:00+11:00")
+
+        # ``get_next`` from 01:03 returned the gap-shifted 02:30+11:00 on main.
+        nxt_from_early = croniter("0 * * * *", tz.localize(datetime(2019, 10, 6, 1, 3))).get_next(
+            datetime
+        )
+        self.assertEqual(nxt_from_early.isoformat(), "2019-10-06T03:00:00+11:00")
+
+        prv = croniter("0 * * * *", nxt).get_prev(datetime)
+        self.assertEqual(prv.isoformat(), "2019-10-06T01:00:00+10:30")
+        self.assertLess(prv, start)
+
+        self.assertFalse(croniter.match("0 * * * *", tz.localize(datetime(2019, 10, 6, 2, 30))))
+        # 02:30 is a legitimate fire time when the expression names minute 30.
+        self.assertTrue(croniter.match("0,30 * * * *", tz.localize(datetime(2019, 10, 6, 2, 30))))
+
+    def test_dst_fold_other_than_one_hour_on_the_hour(self):
+        """Repeated wall clock ranges other than one hour starting on the hour.
+
+        Lord Howe falls back by 30 minutes: 02:00 (+11:00) -> 01:30 (+10:30),
+        so 01:30-01:59 occurs twice. Chatham falls back by one hour at 03:45
+        (+13:45) -> 02:45 (+12:45), so 02:45-03:44 occurs twice. Troll falls
+        back by two hours: 03:00 (+02:00) -> 01:00 (+00:00). The second pass
+        of those wall clocks was skipped when the search for the other UTC
+        offset started before the repeated range.
+        """
+        lord_howe = zoneinfo.ZoneInfo("Australia/Lord_Howe")
+        chatham = zoneinfo.ZoneInfo("Pacific/Chatham")
+
+        it = croniter("18-33 * * * *", datetime(2021, 4, 4, 1, 56, tzinfo=lord_howe))
+        self.assertEqual(
+            [it.get_next(datetime).isoformat() for _ in range(5)],
+            [
+                "2021-04-04T01:30:00+10:30",
+                "2021-04-04T01:31:00+10:30",
+                "2021-04-04T01:32:00+10:30",
+                "2021-04-04T01:33:00+10:30",
+                "2021-04-04T02:18:00+10:30",
+            ],
+        )
+
+        # 02:45-02:59 (+12:45) is still to come at 03:37 (+13:45). The same
+        # call with "50 2 * * *" already found 02:50 (+12:45).
+        nxt = croniter("* 2 * * *", datetime(2023, 4, 2, 3, 37, tzinfo=chatham)).get_next(datetime)
+        self.assertEqual(nxt.isoformat(), "2023-04-02T02:45:00+12:45")
+
+        # 03:44 (+13:45) is four minutes before 02:48 (+12:45). The same call
+        # with "44 3 * * *" already found it.
+        prv = croniter("* 3 * * *", datetime(2023, 4, 2, 2, 48, tzinfo=chatham, fold=1)).get_prev(
+            datetime
+        )
+        self.assertEqual(prv.isoformat(), "2023-04-02T03:44:00+13:45")
+
+        # 01:40 (+00:00) comes an hour after 01:40 (+02:00).
+        troll = zoneinfo.ZoneInfo("Antarctica/Troll")
+        nxt = croniter("40 0,1 * * *", datetime(2021, 10, 31, 1, 40, tzinfo=troll)).get_next(
+            datetime
+        )
+        self.assertEqual(nxt.isoformat(), "2021-10-31T01:40:00+00:00")
+
+        forward = [
+            r.isoformat()
+            for r in croniter_range(
+                datetime(2021, 4, 4, 1, 0, tzinfo=lord_howe),
+                datetime(2021, 4, 4, 2, 30, tzinfo=lord_howe),
+                "20,32 * * * *",
+            )
+        ]
+        self.assertEqual(
+            forward,
+            [
+                "2021-04-04T01:20:00+11:00",
+                "2021-04-04T01:32:00+11:00",
+                "2021-04-04T01:32:00+10:30",
+                "2021-04-04T02:20:00+10:30",
+            ],
+        )
+
+    def test_dst_fold_other_than_one_hour_on_the_hour_pytz(self):
+        lord_howe = pytz.timezone("Australia/Lord_Howe")
+        chatham = pytz.timezone("Pacific/Chatham")
+
+        start = lord_howe.localize(datetime(2021, 4, 4, 1, 56), is_dst=True)
+        nxt = croniter("18-33 * * * *", start).get_next(datetime)
+        self.assertEqual(nxt.isoformat(), "2021-04-04T01:30:00+10:30")
+
+        start = chatham.localize(datetime(2023, 4, 2, 3, 37), is_dst=True)
+        nxt = croniter("* 2 * * *", start).get_next(datetime)
+        self.assertEqual(nxt.isoformat(), "2023-04-02T02:45:00+12:45")
+
+        start = chatham.localize(datetime(2023, 4, 2, 2, 48), is_dst=False)
+        prv = croniter("* 3 * * *", start).get_prev(datetime)
+        self.assertEqual(prv.isoformat(), "2023-04-02T03:44:00+13:45")
+
     def test_nth_wday_simple(self):
         def f(y, m, w):
             return croniter._get_nth_weekday_of_month(y, m, w)
@@ -2027,6 +2509,16 @@ class CroniterTest(base.TestCase):
         with self.assertRaises(CroniterUnsupportedSyntaxError):
             self.assertListEqual(getn(cron_c, 5), expect_c)
 
+    def test_mixup_same_dow_literal_and_nth(self):
+        # "5,5#3" names every Friday, but the literal 5 used to be absorbed by the
+        # 5#3 entry and only the 3rd Friday fired. Reject it like "5,6#3".
+        for expr in ("0 0 * * 5,5#3", "0 0 * * 5,L5", "0 0 * * fri,fri#3", "0 0 * * 4-5,5#3"):
+            with self.assertRaises(CroniterUnsupportedSyntaxError):
+                croniter(expr)
+            self.assertFalse(croniter.is_valid(expr))
+        # A literal list covering the whole week is still accepted.
+        self.assertTrue(croniter.is_valid("0 0 * 1 0-6,sat#3"))
+
     def test_lwom_mixup_firstlast_sat(self):
         # First saturday, last saturday
         start = datetime(2021, 3, 1)
@@ -2079,6 +2571,27 @@ class CroniterTest(base.TestCase):
             croniter("0 0 * * 1#7")
         with self.assertRaises(CroniterBadCronError):
             croniter("0 0 * * 1#0")
+
+    def test_nth_out_of_range_without_asserts(self):
+        # python -O strips assert statements, so the nth bound must be
+        # enforced by an ordinary check or 1#0 and 1#7 pass validation.
+        code = (
+            "import sys\n"
+            "from croniter import croniter\n"
+            "bad = [e for e in ('0 0 * * 1#0', '0 0 * * 1#7') if croniter.is_valid(e)]\n"
+            "sys.exit(repr(bad) if bad else 0)\n"
+        )
+        # Point the child at the croniter under test, not whatever it resolves.
+        module_file = sys.modules[croniter.__module__].__file__
+        src_dir = os.path.dirname(os.path.dirname(os.path.abspath(module_file)))
+        proc = subprocess.run(
+            [sys.executable, "-O", "-c", code],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, "PYTHONPATH": src_dir},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_last_out_of_range(self):
         with self.assertRaises(CroniterBadCronError):
@@ -2286,6 +2799,22 @@ class CroniterTest(base.TestCase):
         it = croniter(cron, start, day_or=False, max_years_between_matches=5)
         self.assertEqual(it.get_next(datetime), datetime(2025, 1, 8, 13))
 
+    def test_max_years_between_matches_validation(self):
+        # An int >= 1, or None. bool is not an int here. 0, negatives, floats,
+        # and strings used to be coerced (0 and negatives became 1, floats
+        # were truncated, numeric strings went through int()).
+        start = datetime(2020, 9, 24)
+        for bad in (True, False, 2.9, "5", "abc"):
+            with self.assertRaises(TypeError) as ctx:
+                croniter("0 0 * * *", start, max_years_between_matches=bad)
+            self.assertIn("int >= 1", str(ctx.exception))
+        for bad in (0, -3):
+            with self.assertRaises(ValueError) as ctx:
+                croniter("0 0 * * *", start, max_years_between_matches=bad)
+            self.assertIn("int >= 1", str(ctx.exception))
+        it = croniter("0 0 * * *", start, max_years_between_matches=1)
+        self.assertEqual(it._max_years_between_matches, 1)
+
     def test_explicit_year_forward(self):
         start = datetime(2020, 9, 24)
         cron = "0 13 8 1,4,7,10 wed"
@@ -2338,6 +2867,54 @@ class CroniterTest(base.TestCase):
     def test_issue_k6(self):
         self.assertRaises(CroniterBadCronError, croniter, "0 0 0 0 0")
         self.assertRaises(CroniterBadCronError, croniter, "0 0 0 1 0")
+
+    def test_range_values_out_of_field(self):
+        # A range with a bound outside the field is rejected by the bounds check,
+        # before its values reach the fast path for plain numbers.
+        for expr in ["0 0 0-5 * *", "0 0 * 0-3 *", "0 0 0-5 * * *"]:
+            with self.assertRaises(CroniterBadCronError) as ctx:
+                croniter(expr)
+            self.assertEqual(str(ctx.exception), f"{expr} is out of bands")
+
+    def test_issue280(self):
+        # day-of-month 0 must be rejected in the seconds and years forms too,
+        # not silently rewritten to 1 like the 5-field form was before #9
+        self.assertRaises(CroniterBadCronError, croniter, "0 0 0 * * *", datetime(2024, 3, 10))
+        self.assertRaises(
+            CroniterBadCronError,
+            croniter,
+            "0 0 0 0 * *",
+            datetime(2024, 3, 10),
+            second_at_beginning=True,
+        )
+        self.assertRaises(CroniterBadCronError, croniter, "0 0 0 0 * * *", datetime(2024, 3, 10))
+        self.assertFalse(croniter.is_valid("0 0 0 * * *"))
+
+    def test_range_low_bound_below_field_minimum(self):
+        # An equal range is widened to the whole field and a reversed range skips
+        # its high end, so a bound below the field minimum used to slip through:
+        # "0-0" as a month ran every month instead of being rejected like "0".
+        for expr in (
+            "0 0 * 0-0 *",
+            "0 0 * 0-0/2 *",
+            "0 0 * 6-0 *",
+            "0 0 0-0 * *",
+            "0 0 5-0 * *",
+            "0 0 0-0 * * 0",
+            "0 0 1 1 * 0 1960-1960",
+            "0 0 1 1 * 0 2000-1960",
+        ):
+            self.assertFalse(croniter.is_valid(expr), expr)
+            self.assertRaises(CroniterBadCronError, croniter, expr)
+        # bounds inside the field keep working, including day-of-week 7 and L
+        for expr in (
+            "* * * * 5-7",
+            "* * * * 7-1",
+            "* * 5-L * *",
+            "* * * apr-jan *",
+            "* * * jan-jan *",
+        ):
+            self.assertTrue(croniter.is_valid(expr), expr)
 
     def test_issue_k11(self):
         now = datetime(2019, 1, 14, 11, 0, 59, tzinfo=zoneinfo.ZoneInfo("America/New_York"))
@@ -2820,6 +3397,277 @@ class CroniterTest(base.TestCase):
                 ).expanded[0]
                 self.assertEqual(seconds, minutes)
 
+    def test_expand_from_start_time_issue_252(self):
+        """The three cases reported in #252, each staying inside its own range.
+
+        "20-40/5" started 18 minutes early and stopped 3 minutes short, and the
+        narrow window "0-1/2" widened to every other minute of the whole field.
+        """
+        start = datetime(2024, 7, 11, 10, 7)
+
+        def efst(expr):
+            return croniter(expr, start_time=start, expand_from_start_time=True).expanded[0]
+
+        self.assertEqual(efst("10-50/15 * * * *"), [22, 37])
+        self.assertEqual(efst("20-40/5 * * * *"), [22, 27, 32, 37])
+        self.assertEqual(efst("0-1/2 * * * *"), [1])
+        # The default expansion of each is unchanged, as #252 notes it should be.
+        self.assertEqual(croniter("10-50/15 * * * *", start).expanded[0], [10, 25, 40])
+        self.assertEqual(croniter("20-40/5 * * * *", start).expanded[0], [20, 25, 30, 35, 40])
+        self.assertEqual(croniter("0-1/2 * * * *", start).expanded[0], [0])
+
+    def test_expand_from_start_time_respects_declared_bounds(self):
+        """Re-basing supplies the phase of a cycle, never a bound outside the range.
+
+        expand_from_start_time overwrote the lower bound of every range, so an
+        explicitly written range fired below its own start: "* 8-17 * * *" expanded
+        to hours 0-17, and "10-50/15" to minutes 7,22,37 from a start at minute 7.
+        """
+        start = datetime(2024, 7, 11, 10, 7)
+
+        def efst(expr, field):
+            return croniter(expr, start_time=start, expand_from_start_time=True).expanded[field]
+
+        m, h, dow = 0, 1, 4
+        # A plain range keeps both of its bounds.
+        self.assertEqual(efst("10-20 * * * *", m), list(range(10, 21)))
+        self.assertEqual(efst("* 8-17 * * *", h), list(range(8, 18)))
+        self.assertEqual(efst("* * * * 1-5", dow), [1, 2, 3, 4, 5])
+        # A stepped range keeps its phase, advanced into the range.
+        self.assertEqual(efst("10-50/15 * * * *", m), [22, 37])
+        self.assertEqual(
+            croniter("10-50/15 * * * *", start_time=start, expand_from_start_time=True).get_next(
+                datetime
+            ),
+            datetime(2024, 7, 11, 10, 22),
+        )
+        # A wildcard is unaffected: its lower bound is the field minimum already.
+        self.assertEqual(efst("*/15 * * * *", m), [7, 22, 37, 52])
+        self.assertEqual(efst("5/15 * * * *", m), [7, 22, 37, 52])
+        # A start above the phase advances to the next value of the same phase.
+        self.assertEqual(efst("45/15 * * * *", m), [52])
+        # When no value of the phase fits, the expression is honoured as written
+        # rather than losing its only fire.
+        self.assertEqual(efst("50-51/15 * * * *", m), [50])
+        self.assertEqual(efst("59/15 * * * *", m), [59])
+        # A re-phased range can hold fewer periods than the default phase does: only
+        # one multiple of 7 in this phase falls inside 10-20. Inherent to re-phasing a
+        # step inside a bounded window, not a value being dropped -- pinned so the
+        # difference from the default expansion stays deliberate.
+        self.assertEqual(croniter("10-20/7 * * * *", start_time=start).expanded[m], [10, 17])
+        self.assertEqual(efst("10-20/7 * * * *", m), [14])
+
+    def test_expand_from_start_time_respects_declared_bounds_in_seconds_and_years(self):
+        """The optional fields advance the phase like the five that always could.
+
+        #254 is what made the seconds and years fields reachable here at all -- they
+        raised ValueError before it -- and the years field is where the correction is
+        largest: "2020-2040/3" used to expand from 1970, eighteen years below its own
+        lower bound.
+        """
+        seconds, years = 5, 6
+
+        def efst(expr, start, field):
+            return croniter(expr, start_time=start, expand_from_start_time=True).expanded[field]
+
+        start = datetime(2024, 7, 11, 10, 7, 23)
+        # Phase 23 % 15 = 8, below the declared start, so it advances to 23.
+        self.assertEqual(efst("* * * * * 10-50/15", start, seconds), [23, 38])
+        self.assertEqual(croniter("* * * * * 10-50/15", start).expanded[seconds], [10, 25, 40])
+        self.assertEqual(efst("* * * * * 20-40/5", start, seconds), [23, 28, 33, 38])
+        # A second below the range keeps the expression as written rather than firing
+        # early, exactly as in the five mandatory fields.
+        self.assertEqual(efst("* * * * * 50-51/15", start, seconds), [50])
+
+        start = datetime(2024, 7, 11)
+        # The years phase is taken from the field minimum, so it starts at 1970 and is
+        # advanced up into the range: 1970 + ceil((2020 - 1970) / 3) * 3 = 2021.
+        self.assertEqual(
+            efst("0 0 1 1 * 0 2020-2040/3", start, years),
+            [2021, 2024, 2027, 2030, 2033, 2036, 2039],
+        )
+        self.assertEqual(
+            croniter("0 0 1 1 * 0 2020-2040/3", start).expanded[years],
+            [2020, 2023, 2026, 2029, 2032, 2035, 2038],
+        )
+        self.assertEqual(efst("0 0 1 1 * 0 2025-2026/5", start, years), [2025])
+        self.assertEqual(efst("0 0 1 1 * 0 2020-2040", start, years), list(range(2020, 2041)))
+
+    def test_expand_from_start_time_does_not_change_a_range_into_another_kind(self):
+        """Re-basing must not collide or unwrap the bounds it re-bases.
+
+        Landing the lower bound on the upper one made an ordinary range read as
+        "Jan-Jan" -- the whole cycle -- and re-basing a wrapping range unwrapped it,
+        so "6-0" (Sat-Sun) became every day of the week.
+        """
+        start = datetime(2024, 7, 11, 10, 7)
+
+        def efst(expr, field):
+            return croniter(expr, start_time=start, expand_from_start_time=True).expanded[field]
+
+        m, dom, mon, dow = 0, 2, 3, 4
+        # An explicitly written equal range still means the whole cycle. A step
+        # written on it is a cycle like any other, so it takes its phase from the
+        # start time -- the same expansion as the wildcard spelling of the schedule.
+        self.assertEqual(efst("5-5 * * * *", m), ["*"])
+        self.assertEqual(efst("59-59/15 * * * *", m), [7, 22, 37, 52])
+        self.assertEqual(efst("59-59/15 * * * *", m), efst("*/15 * * * *", m))
+        self.assertEqual(croniter("59-59/15 * * * *", start).expanded[m], [0, 15, 30, 45])
+        self.assertEqual(efst("* * * 12-12 *", mon), ["*"])
+        # The month field, where README documents "1-1/3" as Jan/Apr/Jul/Oct.
+        self.assertEqual(
+            croniter(
+                "0 0 1 1-1/3 *", start_time=datetime(2024, 2, 15), expand_from_start_time=True
+            ).expanded[mon],
+            [2, 5, 8, 11],
+        )
+        self.assertEqual(
+            croniter("0 0 1 1-1/3 *", datetime(2024, 2, 15)).expanded[mon], [1, 4, 7, 10]
+        )
+        # A range whose phase lands on its own upper bound is not an equal range.
+        self.assertEqual(efst("* * 10-11/2 * *", dom), [11])
+        self.assertEqual(
+            croniter(
+                "0 0 1 */15 *", start_time=datetime(2031, 12, 31), expand_from_start_time=True
+            ).expanded[mon],
+            [12],
+        )
+        # A wrapping range stays wrapped.
+        self.assertEqual(efst("* * * * 6-0", dow), [0, 6])
+
+    def test_expand_from_start_time_at_the_unix_epoch(self):
+        """A start time of exactly the epoch re-bases like any other.
+
+        The start time reaches the expansion as a timestamp, which is 0.0 here, and
+        the truthiness test that gated re-basing skipped that one instant: the same
+        expression one second later re-based, and this one did not.
+        """
+        epoch = datetime(1970, 1, 1)
+        dow = 4
+
+        def efst(expr, start, field):
+            return croniter(expr, start_time=start, expand_from_start_time=True).expanded[field]
+
+        # The epoch is a Thursday, so the day-of-week phase is 4 % step.
+        self.assertEqual(efst("0 0 * * 2-6/3", epoch, dow), [4])
+        self.assertEqual(efst("0 0 * * 2-6/3", epoch + timedelta(seconds=1), dow), [4])
+        self.assertEqual(croniter("0 0 * * 2-6/3", epoch).expanded[dow], [2, 5])
+        self.assertEqual(efst("0 0 * * */3", epoch, dow), [1, 4])
+
+    def test_expand_from_start_time_with_hashed_divisor(self):
+        """A hashed or random divisor takes its phase from the start time.
+
+        The hash offset of ``H/15`` is a phase, not a bound. Emitting it as
+        ``{offset}-59/15`` made re-basing read it as a declared lower bound, so with
+        ``hash_id="xyz"`` (offset 6) from a start at minute 2 the expansion lost minute
+        2 and fired three times an hour instead of four.
+        """
+        start = datetime(2024, 1, 1, 10, 2)
+
+        def efst(expr, field, **kw):
+            return croniter(expr, start_time=start, expand_from_start_time=True, **kw).expanded[
+                field
+            ]
+
+        # Without the flag the hash supplies the phase, exactly as before.
+        self.assertEqual(
+            croniter("H/15 * * * *", start, hash_id="xyz").expanded[0], [6, 21, 36, 51]
+        )
+        # With it, H/15 and R/15 behave like */15 -- the start time supplies the phase.
+        self.assertEqual(efst("*/15 * * * *", 0), [2, 17, 32, 47])
+        self.assertEqual(efst("H/15 * * * *", 0, hash_id="xyz"), [2, 17, 32, 47])
+        self.assertEqual(efst("R/15 * * * *", 0), [2, 17, 32, 47])
+        # The same in the hour, day-of-month and month fields.
+        self.assertEqual(efst("0 H/6 * * *", 1, hash_id="xyz"), efst("0 */6 * * *", 1))
+        self.assertEqual(efst("0 0 H/7 * *", 2, hash_id="xyz"), efst("0 0 */7 * *", 2))
+        self.assertEqual(efst("0 0 1 H/5 *", 3, hash_id="xyz"), efst("0 0 1 */5 *", 3))
+        # A hashed range keeps its declared bounds, not the hashed offset.
+        self.assertEqual(efst("H(10-50)/7 * * * *", 0, hash_id="xyz"), efst("10-50/7 * * * *", 0))
+
+    def test_expand_from_start_time_never_leaves_the_declared_range(self):
+        """Property sweep: a re-based expansion may never fall outside its bounds.
+
+        This is the invariant the whole change exists to establish. Before it, 10,571
+        of 13,332 swept expansions contained at least one value the expression never
+        allowed.
+        """
+        for lo, hi in [(0, 59), (5, 50), (10, 11), (7, 8), (58, 59), (0, 1), (30, 31)]:
+            for step in (1, 2, 3, 7, 15, 60):
+                for minute in (0, 7, 23, 41, 59):
+                    expr = f"{lo}-{hi}/{step} * * * *"
+                    with self.subTest(expr=expr, minute=minute):
+                        got = croniter(
+                            expr,
+                            start_time=datetime(2024, 7, 11, 10, minute),
+                            expand_from_start_time=True,
+                        ).expanded[0]
+                        self.assertTrue(got, "expanded to nothing")
+                        if got == ["*"]:
+                            # Only a written equal range, or a range covering the whole
+                            # field, may legitimately expand to everything.
+                            self.assertTrue(lo == hi or (lo, hi) == (0, 59))
+                            continue
+                        for value in got:
+                            self.assertTrue(lo <= value <= hi, f"{value} outside [{lo}, {hi}]")
+
+    def test_expand_from_start_time_never_adds_fires(self):
+        """Re-phasing may move or thin a schedule, never make it fire more often.
+
+        It can thin one: "10-20/7" is 10,17 by default but 14 alone from a start at
+        minute 7. What it must never do is produce more values than the expression
+        means without the flag, which is what discarding the lower bound did.
+        """
+        for lo, hi in [(0, 59), (5, 50), (10, 20), (30, 31), (2, 9)]:
+            for step in (2, 3, 7, 15):
+                for minute in (0, 7, 23, 41):
+                    expr = f"{lo}-{hi}/{step} * * * *"
+                    start = datetime(2024, 7, 11, 10, minute)
+                    with self.subTest(expr=expr, minute=minute):
+                        plain = croniter(expr, start_time=start).expanded[0]
+                        rebased = croniter(
+                            expr, start_time=start, expand_from_start_time=True
+                        ).expanded[0]
+                        if plain == ["*"] or rebased == ["*"]:
+                            continue
+                        self.assertLessEqual(len(rebased), len(plain))
+
+    def test_expand_from_start_time_fuzz(self):
+        """Seeded sweep over random expressions: values stay in range, none empty.
+
+        The optional seconds and years fields are swept alongside the five mandatory
+        ones -- they re-base by the same arithmetic, and only #254 made them reachable.
+        """
+        rnd = random.Random(20260801)
+        for _ in range(500):
+            parts = []
+            # Five fields always, then the optional seconds and years fields, which are
+            # written after them: "{m} {h} {dom} {mon} {dow} [{sec} [{year}]]".
+            for index in list(range(5)) + [5, 6][: rnd.randint(0, 2)]:
+                lo, hi = croniter.RANGES[index]
+                if rnd.random() < 0.5:
+                    parts.append("*")
+                    continue
+                a, b = sorted((rnd.randint(lo, hi), rnd.randint(lo, hi)))
+                step = rnd.choice([1, 2, 3, 5, 7, 15, 60])
+                parts.append(
+                    rnd.choice([f"{a}/{step}", f"{a}-{b}/{step}", f"{a}-{b}", f"*/{step}"])
+                )
+            expr = " ".join(parts)
+            start = datetime(2024, 7, 11, 10, 7) + timedelta(minutes=rnd.randint(0, 500000))
+            with self.subTest(expr=expr, start=start):
+                try:
+                    expanded = croniter(
+                        expr, start_time=start, expand_from_start_time=True
+                    ).expanded
+                except CroniterBadCronError:
+                    continue
+                for index, values in enumerate(expanded):
+                    self.assertTrue(values, f"field {index} expanded to nothing")
+                    lo, hi = croniter.RANGES[index]
+                    for value in values:
+                        if value != "*":
+                            self.assertTrue(lo <= value <= hi, f"field {index} value {value}")
+
     def test_get_next_fails_with_expand_from_start_time_true(self):
         expanded_croniter = croniter("0 0 */5 * *", expand_from_start_time=True)
         self.assertRaises(
@@ -2932,6 +3780,15 @@ class CroniterTest(base.TestCase):
     def test_revert_issue_90_aka_support_dow7(self):
         self.assertTrue(croniter.is_valid("* * * * 1-7"))
         self.assertTrue(croniter.is_valid("* * * * 7"))
+
+    def test_dow7_sunday_in_second_and_year_forms(self):
+        # Sunday is 0 or 7 in every field-count form, not only the 5-field one
+        for expr, sunday in [
+            ("0 0 * * 7 0", "0 0 * * 0 0"),  # 6 fields (seconds)
+            ("0 0 * * 7 0 *", "0 0 * * 0 0 *"),  # 7 fields (seconds + year)
+        ]:
+            self.assertTrue(croniter.is_valid(expr))
+            self.assertEqual(croniter.expand(expr)[0][4], croniter.expand(sunday)[0][4])
 
     def test_sunday_ranges_to(self):
         self._test_sunday_ranges("0 0 * * Sun-Sun", list(range(2, 32)))
@@ -3337,36 +4194,36 @@ class CroniterTest(base.TestCase):
         self._test_sunday_ranges(
             "0 0 * * Thu-Tue/2",
             [
-                2,
                 4,
                 6,
-                9,
+                8,
                 11,
                 13,
-                16,
+                15,
                 18,
                 20,
-                23,
+                22,
                 25,
                 27,
-                30,
+                29,
                 1,
                 3,
-                6,
+                5,
                 8,
                 10,
-                13,
+                12,
                 15,
                 17,
-                20,
+                19,
                 22,
                 24,
-                27,
+                26,
                 29,
                 2,
-                5,
+                4,
                 7,
                 9,
+                11,
             ],
         )
 
@@ -3405,6 +4262,24 @@ class CroniterTest(base.TestCase):
                 14,
             ],
         )
+
+    def test_reverse_range_with_step_wraps_correctly(self):
+        # A wrapping range with a step must keep the step spacing across the
+        # wrap. "every step-th element in range order" is the same rule croniter
+        # already applies to non-wrapping ranges, e.g. Apr-Jan/3 -> Apr,Jul,Oct,Jan.
+        def months(expr):
+            return sorted(croniter(expr, datetime(2024, 1, 1)).expanded[3])
+
+        # Apr-Jan/3 (already correct) pins the intended semantics.
+        self.assertEqual(months("0 0 1 4-1/3 *"), [1, 4, 7, 10])
+        # Nov-Feb/3 = {Nov,Dec,Jan,Feb}, step 3 from Nov -> Nov, Feb.
+        self.assertEqual(months("0 0 1 11-2/3 *"), [2, 11])
+        # Nov-Mar/3 = {Nov,Dec,Jan,Feb,Mar}, step 3 from Nov -> Nov, Feb.
+        self.assertEqual(months("0 0 1 11-3/3 *"), [2, 11])
+        # Apr-Mar/2 spans the whole year; step 2 from Apr -> Apr,Jun,Aug,Oct,Dec,Feb.
+        # A set containing both 3 and 4 is impossible under a two-month step and
+        # would indicate the wrap shifted a value.
+        self.assertEqual(months("0 0 1 4-3/2 *"), [2, 4, 6, 8, 10, 12])
 
     def test_mth_ranges_from(self):
         self._test_mth_cron_ranges(
@@ -3494,19 +4369,19 @@ class CroniterTest(base.TestCase):
         self._test_mth_cron_ranges(
             "0 0 1 Apr-Mar/2 *",
             [
-                "24 3",
+                "24 2",
                 "24 4",
                 "24 6",
                 "24 8",
                 "24 10",
                 "24 12",
-                "25 3",
+                "25 2",
                 "25 4",
                 "25 6",
                 "25 8",
                 "25 10",
                 "25 12",
-                "26 3",
+                "26 2",
                 "26 4",
                 "26 6",
                 "26 8",
@@ -3554,6 +4429,20 @@ class CroniterTest(base.TestCase):
                 "32 1",
             ],
         )
+
+    def test_year_range_no_cyclic_widening_or_wrap(self):
+        c = croniter("0 0 1 1 * 0 2026-2026", datetime(2025, 12, 31))
+        self.assertEqual(c.expanded[6], [2026])
+        self.assertEqual(c.get_next(datetime), datetime(2026, 1, 1))
+        with self.assertRaises(CroniterBadDateError):
+            c.get_next(datetime)
+
+        with self.assertRaisesRegex(CroniterBadCronError, "2026-2025 is reversed"):
+            croniter("0 0 1 1 * 0 2026-2025", datetime(2026, 1, 1))
+        self.assertFalse(croniter.is_valid("0 0 1 1 * 0 2026-2025"))
+
+        c_asc = croniter("0 0 1 1 * 0 2026-2028", datetime(2025, 12, 31))
+        self.assertEqual(c_asc.expanded[6], [2026, 2027, 2028])
 
     def _test_cron_ranges(
         self, expr, wanted, generator=None, loops=None, start=None, is_prev=None
