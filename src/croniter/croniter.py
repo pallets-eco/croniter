@@ -1506,12 +1506,7 @@ class croniter:
             # excluded because they intersect with day-of-month instead, so an
             # impossible day-of-month still rules those expressions out.
             dow_rescues = expanded[DOW_FIELD] != ["*"] and not nth_weekday_of_month
-            if (
-                "l" not in days
-                and days != ["*"]
-                and months != ["*"]
-                and not dow_rescues
-            ):
+            if "l" not in days and days != ["*"] and months != ["*"] and not dow_rescues:
                 int_days = [d for d in days if isinstance(d, int) and d not in nearest_weekday]
                 int_months = [m for m in months if isinstance(m, int)]
                 if int_days and int_months:
