@@ -1572,6 +1572,32 @@ class CroniterTest(base.TestCase):
         with self.assertRaises(CroniterBadCronError):
             croniter.expand("0 0 31 2 *", strict=True)
 
+    def test_is_valid_strict_day_of_week_or(self):
+        # Under the default day_or=True semantics a restricted plain
+        # day-of-week is unioned with day-of-month, so an impossible
+        # day-of-month does not make the expression unsatisfiable: the
+        # weekday side still fires in that month.
+        base = datetime(2026, 1, 1)
+        for expr, first in (
+            ("0 0 31 2 1", datetime(2026, 2, 2)),  # Mondays in February
+            ("0 0 31 4 mon-fri", datetime(2026, 4, 1)),
+            ("0 0 30 2 */2", datetime(2026, 2, 1)),
+            ("0 0 31 2 0-6", datetime(2026, 2, 1)),
+        ):
+            self.assertTrue(croniter.is_valid(expr, strict=True), expr)
+            croniter.expand(expr, strict=True)  # must not raise
+            self.assertEqual(croniter(expr, base).get_next(datetime), first, expr)
+        # Same with an explicit non-leap strict_year: Feb 29 never occurs
+        # in 2023, but the Mondays of February 2023 do.
+        self.assertTrue(
+            croniter.is_valid("0 0 29 2 1", strict=True, strict_year=2023)
+        )
+        # Controls: no weekday side to rescue the impossible day-of-month.
+        # "*" and "?" leave day-of-week unrestricted, and the "#" / "L"
+        # weekday forms intersect with day-of-month instead of unioning.
+        for expr in ("0 0 31 2 *", "0 0 31 2 ?", "0 0 31 2 1#1", "0 0 31 2 l1"):
+            self.assertFalse(croniter.is_valid(expr, strict=True), expr)
+
     def test_is_valid_strict_with_year(self):
         # Feb 29 in a leap year - valid
         self.assertTrue(croniter.is_valid("0 0 29 2 * 0 2024", strict=True))
