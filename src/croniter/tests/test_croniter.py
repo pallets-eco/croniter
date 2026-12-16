@@ -1890,6 +1890,14 @@ class CroniterTest(base.TestCase):
             croniter.match("0 0 10 * fri", datetime(2020, 6, 12, 0, 0, 0, 0), day_or=False)
         )
 
+    def test_match_timestamp(self):
+        ts = datetime_to_timestamp(datetime(2019, 1, 14, 0, 0, 0))
+        self.assertEqual(ts, 1547424000.0)
+        self.assertTrue(croniter.match("0 0 * * *", ts))
+        self.assertTrue(croniter.match("0 0 * * *", int(ts)))
+        self.assertTrue(croniter.match("0 0 * * *", ts + 59))
+        self.assertFalse(croniter.match("0 0 * * *", ts + 61))
+
     def test_match_precision(self):
         # Default precision for 5-field cron is 60 seconds
         # so 59 seconds off still matches
@@ -2029,6 +2037,15 @@ class CroniterTest(base.TestCase):
                 day_or=False,
             )
         )
+
+    def test_match_range_timestamp(self):
+        start = datetime_to_timestamp(datetime(2019, 1, 13, 12, 0, 0))
+        stop = datetime_to_timestamp(datetime(2019, 1, 14, 0, 0, 0))
+        self.assertTrue(croniter.match_range("0 12 * * *", start, stop))
+        start = datetime_to_timestamp(datetime(2019, 1, 13, 13, 0, 0))
+        stop = datetime_to_timestamp(datetime(2019, 1, 13, 15, 0, 0))
+        self.assertFalse(croniter.match_range("0 12 * * *", start, stop))
+        self.assertTrue(croniter.match_range("0 12 * * *", datetime(2019, 1, 13, 12, 0, 0), stop))
 
     def test_dst_issue90_st31ny(self):
         """Test DST gap with cron job every day at 02:01.

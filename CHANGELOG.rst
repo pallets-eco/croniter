@@ -4,6 +4,12 @@ Changelog
 8.0.1 (unreleased)
 ------------------
 
+Bugfixes
+~~~~~~~~
+- Accept UNIX timestamps (``float``/``int``) as the ``testdate`` of
+  ``croniter.match`` and the ``from_datetime``/``to_datetime`` of
+  ``croniter.match_range``. Timestamps are read as UTC, like ``croniter_range``.
+
 Documentation
 ~~~~~~~~~~~~~
 - Document that the ``L`` (last day of week) form, as in ``L5``, intersects with a

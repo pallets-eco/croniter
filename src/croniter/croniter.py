@@ -1681,6 +1681,14 @@ class croniter:
         precision_in_seconds=None,
         hash_id=None,
     ):
+        if isinstance(to_datetime, (float, int)):
+            to_datetime = datetime.datetime.fromtimestamp(to_datetime, tzutc()).replace(
+                tzinfo=None
+            )
+        if isinstance(from_datetime, (float, int)):
+            from_datetime = datetime.datetime.fromtimestamp(from_datetime, tzutc()).replace(
+                tzinfo=None
+            )
         cron = cls(
             cron_expression,
             to_datetime,
