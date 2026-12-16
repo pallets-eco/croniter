@@ -1499,7 +1499,14 @@ class croniter:
             # Only a literal day-of-month can name a day a month is too short for.
             # "l" is the month's own last day, and a "W" day is clamped to it, so a
             # field holding either always resolves, whatever the month.
-            if "l" not in days and days != ["*"] and months != ["*"]:
+            # A restricted plain day-of-week also rescues the expression: under
+            # the default day_or=True semantics it is unioned with day-of-month
+            # (see _calc_next), so "0 0 31 2 1" fires on February Mondays even
+            # though February has no 31st. The "#" and "L" weekday forms are
+            # excluded because they intersect with day-of-month instead, so an
+            # impossible day-of-month still rules those expressions out.
+            dow_rescues = expanded[DOW_FIELD] != ["*"] and not nth_weekday_of_month
+            if "l" not in days and days != ["*"] and months != ["*"] and not dow_rescues:
                 int_days = [d for d in days if isinstance(d, int) and d not in nearest_weekday]
                 int_months = [m for m in months if isinstance(m, int)]
                 if int_days and int_months:
