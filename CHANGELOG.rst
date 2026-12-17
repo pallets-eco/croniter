@@ -4,6 +4,14 @@ Changelog
 8.0.1 (unreleased)
 ------------------
 
+Bugfixes
+~~~~~~~~
+- ``croniter_range()`` accepts an ``int`` and a ``float`` timestamp as its two
+  bounds, as in ``croniter_range(0, time.time(), expr)``. Both are UNIX timestamps,
+  but the "same type" check rejected the mix with ``CroniterBadTypeRangeError``. A
+  ``date`` mixed with a ``datetime`` is now rejected by that check instead of
+  failing later with ``TypeError: '<' not supported``. (#344)
+
 Documentation
 ~~~~~~~~~~~~~
 - Document that the ``L`` (last day of week) form, as in ``L5``, intersects with a
