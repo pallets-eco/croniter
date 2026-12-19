@@ -354,11 +354,36 @@ class CroniterWordAliasTest(CroniterHashBase):
 
     def test_hash_word_monthly(self):
         """Test built-in @monthly"""
-        self._test_iter("@monthly", datetime(2020, 1, 1, 11, 10, 32), timedelta(days=31))
+        self._test_iter("@monthly", datetime(2020, 1, 22, 11, 10, 32), timedelta(days=31))
 
     def test_hash_word_yearly(self):
         """Test built-in @yearly"""
-        self._test_iter("@yearly", datetime(2020, 9, 1, 11, 10, 32), timedelta(days=365))
+        self._test_iter("@yearly", datetime(2020, 9, 22, 11, 10, 32), timedelta(days=365))
+
+    def test_hash_word_monthly_and_yearly_day_exists_in_every_month(self):
+        """Hashed @monthly/@yearly draw the day of month from 1-28
+
+        A bare "h" in the day-of-month field draws 1-31, so "@monthly"
+        skipped short months (a day-31 schedule fired 7 times a year) and
+        "@yearly" could name a date that never occurs -- hash_id "job-31"
+        drew 31 November and "job-159" drew 30 February, and get_next
+        raised CroniterBadDateError instead of firing. Jenkins draws the
+        hashed day for these keywords from 1-28, which exists in every
+        month.
+        """
+        for keyword in ("@monthly", "@yearly", "@annually"):
+            for i in range(200):
+                obj = croniter(keyword, self.epoch, hash_id=f"job-{i}")
+                self.assertTrue(1 <= obj.expanded[2][0] <= 28, (keyword, i, obj.expanded))
+                obj.get_next(datetime)  # must not raise CroniterBadDateError
+        # The two hash ids that used to name impossible dates now fire.
+        yearly = croniter("@yearly", datetime(2026, 1, 1), hash_id="job-31")
+        self.assertEqual(yearly.get_next(datetime), datetime(2026, 11, 13, 17, 10, 41))
+        yearly = croniter("@yearly", datetime(2026, 1, 1), hash_id="job-159")
+        self.assertEqual(yearly.get_next(datetime), datetime(2026, 2, 20, 6, 49, 48))
+        # And @monthly fires in consecutive months, February included.
+        monthly = croniter("@monthly", datetime(2026, 1, 1), hash_id="job-31")
+        self.assertEqual([monthly.get_next(datetime).month for _ in range(12)], list(range(1, 13)))
 
     def test_hash_word_annually(self):
         """Test built-in @annually
