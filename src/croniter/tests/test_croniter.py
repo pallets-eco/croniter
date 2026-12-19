@@ -2876,6 +2876,38 @@ class CroniterTest(base.TestCase):
                 croniter(expr)
             self.assertEqual(str(ctx.exception), f"{expr} is out of bands")
 
+    def test_numbers_too_long_for_int(self):
+        # A decimal token longer than sys.get_int_max_str_digits() makes int()
+        # raise a plain ValueError, which used to escape every entry point that
+        # does not funnel through expand(): the constructor, match, match_range
+        # and croniter_range. It is now the field's own rejection.
+        digits = "9" * (sys.get_int_max_str_digits() + 1)
+        for expr in [
+            f"{digits} * * * *",
+            f"* * * * {digits}",
+            f"* * * * * * {digits}",
+            f"*/{digits} * * * *",
+            f"0-{digits} * * * *",
+            f"{digits}-5 * * * *",
+            f"{digits}/2 * * * *",
+            f"* * {digits}w * *",
+        ]:
+            self.assertFalse(croniter.is_valid(expr))
+            self.assertRaises(CroniterBadCronError, croniter.expand, expr)
+            self.assertRaises(CroniterBadCronError, croniter, expr, datetime(2020, 1, 1))
+            self.assertRaises(CroniterBadCronError, croniter.match, expr, datetime(2020, 1, 1))
+            with self.assertRaises(CroniterBadCronError):
+                list(croniter_range(datetime(2020, 1, 1), datetime(2020, 1, 2), expr))
+
+    def test_numbers_too_long_for_int_message(self):
+        # expand() turns an unexpected ValueError into a CroniterBadCronError
+        # carrying the formatted traceback, so the leak above also put croniter's
+        # own file paths and source lines in the message an application shows.
+        digits = "9" * (sys.get_int_max_str_digits() + 1)
+        with self.assertRaises(CroniterBadCronError) as ctx:
+            croniter.expand(f"{digits} * * * *")
+        self.assertNotIn("Traceback", str(ctx.exception))
+
     def test_issue280(self):
         # day-of-month 0 must be rejected in the seconds and years forms too,
         # not silently rewritten to 1 like the 5-field form was before #9
