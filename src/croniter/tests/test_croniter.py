@@ -59,6 +59,30 @@ class CroniterTest(base.TestCase):
         # Without a start_time, iteration is unaffected.
         self.assertEqual(c.get_next(datetime), datetime(2024, 1, 15, 10, 45))
 
+    def test_epoch_start_time_rejected_with_expand_from_start_time(self):
+        # 0 and 0.0 are valid UNIX timestamps, so they must hit the same
+        # guard as any other explicit start_time instead of silently
+        # re-anchoring iteration at the epoch.
+        for start_time in (0, 0.0):
+            for method in ("get_next", "get_prev"):
+                c = croniter(
+                    "*/15 * * * *",
+                    datetime(2024, 7, 11, 10, 7),
+                    expand_from_start_time=True,
+                )
+                with self.assertRaises(ValueError) as ctx:
+                    getattr(c, method)(datetime, start_time=start_time)
+                self.assertIn("expand_from_start_time", str(ctx.exception))
+            # The generators share the guard.
+            c = croniter(
+                "*/15 * * * *",
+                datetime(2024, 7, 11, 10, 7),
+                expand_from_start_time=True,
+            )
+            for gen in (c.all_next, c.all_prev):
+                with self.assertRaises(ValueError):
+                    next(gen(datetime, start_time=start_time))
+
     def test_second_sec(self):
         base = datetime(2012, 4, 6, 13, 26, 10)
         itr = croniter("* * * * * 15,25", base)
