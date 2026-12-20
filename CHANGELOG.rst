@@ -34,6 +34,16 @@ Bugfixes
 - Accept UNIX timestamps (``float``/``int``) as the ``testdate`` of
   ``croniter.match`` and the ``from_datetime``/``to_datetime`` of
   ``croniter.match_range``. Timestamps are read as UTC, like ``croniter_range``.
+- Reject a decimal token that ``int()`` will not parse, instead of letting CPython's
+  ``ValueError`` out. A field value, step, range bound, ``W`` day or hashed bound of
+  more than ``sys.get_int_max_str_digits()`` digits (4300 by default) made
+  ``croniter()``, ``match()``, ``match_range()`` and ``croniter_range()`` raise
+  ``ValueError: Exceeds the limit (4300 digits) for integer string conversion``, which
+  is outside croniter's own exception hierarchy, while ``is_valid()`` and ``expand()``
+  reported the same expression as bad. ``expand()`` also put the formatted traceback,
+  croniter's file paths and source lines included, in the ``CroniterBadCronError``
+  message. Such a value is outside every field, so each site now raises the rejection
+  it already has for a value out of range.
 
 Documentation
 ~~~~~~~~~~~~~

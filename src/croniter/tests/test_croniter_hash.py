@@ -1,4 +1,5 @@
 import random
+import sys
 import unittest
 import uuid
 from datetime import datetime, timedelta
@@ -278,6 +279,19 @@ class CroniterHashTest(CroniterHashBase):
             )
         except CroniterBadCronError as ex:
             self.assertEqual(str(ex), "Range end must be greater than range begin")
+
+    def test_hash_range_and_divisor_too_long_for_int(self):
+        """A hashed bound or divisor longer than int() will parse is rejected"""
+        digits = "9" * (sys.get_int_max_str_digits() + 1)
+        for definition in [
+            f"H(0-{digits}) H * * *",
+            f"H({digits}-0) H * * *",
+            f"H/{digits} H * * *",
+            f"H(0-30)/{digits} H * * *",
+        ]:
+            self.assertFalse(croniter.is_valid(definition, hash_id=self.hash_id))
+            with self.assertRaises(CroniterBadCronError):
+                croniter(definition, self.epoch, hash_id=self.hash_id)
 
     def test_hash_id_bytes(self):
         """Test hash_id as a bytes object"""

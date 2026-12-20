@@ -1197,8 +1197,17 @@ class croniter:
                 # need only the alias and the bounds checks. A bare "*" needs no
                 # parsing at all.
                 if isinstance(e, int) or (e.isascii() and e.isdigit()):
-                    t = cls.value_alias(int(e), field_index, expressions)
-                    if t < cls.RANGES[field_index][0] or t > cls.RANGES[field_index][1]:
+                    # ``int()`` refuses a decimal string longer than
+                    # ``sys.get_int_max_str_digits()`` (4300 digits by default) and
+                    # raises a plain ValueError for it. A number that long is out of
+                    # the field whatever it says, so report it the way the field does
+                    # rather than let CPython's error reach the caller.
+                    try:
+                        t = cls.value_alias(int(e), field_index, expressions)
+                        in_field = cls.RANGES[field_index][0] <= t <= cls.RANGES[field_index][1]
+                    except ValueError:
+                        in_field = False
+                    if not in_field:
                         raise CroniterBadCronError(
                             f"[{expr_format}] is not acceptable, out of range"
                         )
@@ -1239,11 +1248,16 @@ class croniter:
                     # Handle W (nearest weekday) in day-of-month: 15w, w15
                     w_match = nearest_weekday_re.match(str(e))
                     if w_match:
-                        w_day = int(w_match.group(1) or w_match.group(2))
+                        w_value = w_match.group(1) or w_match.group(2)
+                        try:
+                            w_day = int(w_value)
+                        except ValueError:
+                            # Too long for int() to parse, so out of range.
+                            w_day = 0
                         if w_day < 1 or w_day > 31:
                             raise CroniterBadCronError(
                                 f"[{expr_format}] is not acceptable,"
-                                f" nearest weekday day value '{w_day}' out of range"
+                                f" nearest weekday day value '{w_value}' out of range"
                             )
                         if len(e_list) > 0 or len(res) > 0:
                             raise CroniterBadCronError(
@@ -1301,10 +1315,14 @@ class croniter:
                             f"[{expr_format}] step '{step}'"
                             f" in field {field_index} is not acceptable"
                         )
-                    step = int(step)
+                    try:
+                        step = int(step)
+                    except ValueError:
+                        # Too long for int() to parse, so not a usable step.
+                        step = 0
                     if step == 0:
                         raise CroniterBadCronError(
-                            f"[{expr_format}] step '{step}'"
+                            f"[{expr_format}] step '{m.group(4)}'"
                             f" in field {field_index} is not acceptable"
                         )
 
@@ -1315,10 +1333,16 @@ class croniter:
                                 f" in field {field_index} are not acceptable"
                             )
 
-                    low, high = (
-                        cls.value_alias(int(_val), field_index, expressions)
-                        for _val in (low, high)
-                    )
+                    try:
+                        low, high = (
+                            cls.value_alias(int(_val), field_index, expressions)
+                            for _val in (low, high)
+                        )
+                    except ValueError:
+                        raise CroniterBadCronError(
+                            f"[{expr_format}] bands '{low}-{high}'"
+                            f" in field {field_index} are not acceptable"
+                        ) from None
 
                     # Check the low end too: an equal range is widened to the whole
                     # field and a reversed one skips its high end below, so neither
@@ -1907,19 +1931,28 @@ class HashExpander:
             raise CroniterBadCronError("Hashed definitions must include hash_id")
 
         if m["range_begin"] and m["range_end"]:
-            if int(m["range_begin"]) >= int(m["range_end"]):
+            try:
+                range_begin, range_end = int(m["range_begin"]), int(m["range_end"])
+            except ValueError:
+                raise CroniterBadCronError(f"[{expr}] is not acceptable, out of range") from None
+            if range_begin >= range_end:
                 raise CroniterBadCronError("Range end must be greater than range begin")
             # Check the bounds themselves, not just the value drawn from them: otherwise
             # "H(0-99)" in the minute field is valid or not depending on the hash id, and
             # "R(0-99)" depending on the draw.
             field_min, field_max = self.cron.RANGES[idx]
-            for bound in (int(m["range_begin"]), int(m["range_end"])):
+            for bound in (range_begin, range_end):
                 if not field_min <= self.cron.value_alias(bound, idx) <= field_max:
                     raise CroniterBadCronError(f"[{expr}] is not acceptable, out of range")
 
         if m["range_begin"] and m["range_end"] and m["divisor"]:
             # Example: H(30-59)/10 -> 34-59/10 (i.e. 34,44,54)
-            if int(m["divisor"]) == 0:
+            try:
+                divisor = int(m["divisor"])
+            except ValueError:
+                # Too long for int() to parse, so not a usable divisor.
+                divisor = 0
+            if divisor == 0:
                 raise CroniterBadCronError(f"Bad expression: {expr}")
 
             return self._expand_divisor(
@@ -1943,7 +1976,12 @@ class HashExpander:
             )
         if m["divisor"]:
             # Example: H/15 -> 7-59/15 (i.e. 7,22,37,52)
-            if int(m["divisor"]) == 0:
+            try:
+                divisor = int(m["divisor"])
+            except ValueError:
+                # Too long for int() to parse, so not a usable divisor.
+                divisor = 0
+            if divisor == 0:
                 raise CroniterBadCronError(f"Bad expression: {expr}")
 
             return self._expand_divisor(
