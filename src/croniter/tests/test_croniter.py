@@ -1572,6 +1572,25 @@ class CroniterTest(base.TestCase):
         with self.assertRaises(CroniterBadCronError):
             croniter.expand("0 0 31 2 *", strict=True)
 
+    def test_is_valid_strict_day_or_weekday(self):
+        # With the default day_or, a restricted plain day-of-week fires on
+        # its own, so an impossible day-of-month does not make the whole
+        # schedule impossible: "0 0 31 2 1" runs on February Mondays.
+        self.assertTrue(croniter.is_valid("0 0 31 2 1", strict=True))
+        self.assertTrue(croniter.is_valid("0 0 31 4 5", strict=True))
+        # With day_or=False both restrictions must hold, so it never fires.
+        self.assertFalse(
+            croniter.is_valid("0 0 31 2 1", strict=True, day_or=False)
+        )
+        # The '#'/'L' day-of-week forms intersect with the day-of-month,
+        # so they cannot rescue an impossible day-of-month either.
+        self.assertFalse(croniter.is_valid("0 0 31 2 L5", strict=True))
+        self.assertFalse(croniter.is_valid("0 0 31 2 5#3", strict=True))
+        # expand() takes the same day_or argument.
+        croniter.expand("0 0 31 2 1", strict=True)
+        with self.assertRaises(CroniterBadCronError):
+            croniter.expand("0 0 31 2 1", strict=True, day_or=False)
+
     def test_is_valid_strict_with_year(self):
         # Feb 29 in a leap year - valid
         self.assertTrue(croniter.is_valid("0 0 29 2 * 0 2024", strict=True))
