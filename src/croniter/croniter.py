@@ -468,7 +468,7 @@ class croniter:
     def _get_next(self, ret_type=None, start_time=None, is_prev=None, update_current=None):
         # The expansion is computed once, from the start time given at construction;
         # a new start_time here would iterate from an anchor out of phase with it.
-        if start_time and self._expand_from_start_time:
+        if start_time is not None and self._expand_from_start_time:
             raise ValueError(
                 "start_time is not supported when using expand_from_start_time = True."
             )
