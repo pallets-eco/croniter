@@ -59,6 +59,30 @@ class CroniterTest(base.TestCase):
         # Without a start_time, iteration is unaffected.
         self.assertEqual(c.get_next(datetime), datetime(2024, 1, 15, 10, 45))
 
+    def test_epoch_start_time_rejected_with_expand_from_start_time(self):
+        # 0 and 0.0 are valid UNIX timestamps, so they must hit the same
+        # guard as any other explicit start_time instead of silently
+        # re-anchoring iteration at the epoch.
+        for start_time in (0, 0.0):
+            for method in ("get_next", "get_prev"):
+                c = croniter(
+                    "*/15 * * * *",
+                    datetime(2024, 7, 11, 10, 7),
+                    expand_from_start_time=True,
+                )
+                with self.assertRaises(ValueError) as ctx:
+                    getattr(c, method)(datetime, start_time=start_time)
+                self.assertIn("expand_from_start_time", str(ctx.exception))
+            # The generators share the guard.
+            c = croniter(
+                "*/15 * * * *",
+                datetime(2024, 7, 11, 10, 7),
+                expand_from_start_time=True,
+            )
+            for gen in (c.all_next, c.all_prev):
+                with self.assertRaises(ValueError):
+                    next(gen(datetime, start_time=start_time))
+
     def test_second_sec(self):
         base = datetime(2012, 4, 6, 13, 26, 10)
         itr = croniter("* * * * * 15,25", base)
@@ -1572,6 +1596,36 @@ class CroniterTest(base.TestCase):
         with self.assertRaises(CroniterBadCronError):
             croniter.expand("0 0 31 2 *", strict=True)
 
+    def test_is_valid_strict_day_of_week_or(self):
+        # Under the default day_or=True semantics a restricted plain
+        # day-of-week is unioned with day-of-month, so an impossible
+        # day-of-month does not make the expression unsatisfiable: the
+        # weekday side still fires in that month.
+        base = datetime(2026, 1, 1)
+        for expr, first in (
+            ("0 0 31 2 1", datetime(2026, 2, 2)),  # Mondays in February
+            ("0 0 31 4 mon-fri", datetime(2026, 4, 1)),
+            ("0 0 30 2 */2", datetime(2026, 2, 1)),
+            ("0 0 31 2 0-6", datetime(2026, 2, 1)),
+        ):
+            self.assertTrue(croniter.is_valid(expr, strict=True), expr)
+            croniter.expand(expr, strict=True)  # must not raise
+            self.assertEqual(croniter(expr, base).get_next(datetime), first, expr)
+        # Same with an explicit non-leap strict_year: Feb 29 never occurs
+        # in 2023, but the Mondays of February 2023 do.
+        self.assertTrue(croniter.is_valid("0 0 29 2 1", strict=True, strict_year=2023))
+        # Controls: no weekday side to rescue the impossible day-of-month.
+        # "*" and "?" leave day-of-week unrestricted, and the "#" / "L"
+        # weekday forms intersect with day-of-month instead of unioning.
+        for expr in ("0 0 31 2 *", "0 0 31 2 ?", "0 0 31 2 1#1", "0 0 31 2 l1"):
+            self.assertFalse(croniter.is_valid(expr, strict=True), expr)
+        # With day_or=False both day fields must hold, so the weekday side
+        # rescues nothing: these schedules never fire.
+        for expr in ("0 0 31 2 1", "0 0 30 2 */2"):
+            self.assertFalse(croniter.is_valid(expr, strict=True, day_or=False), expr)
+            with self.assertRaises(CroniterBadCronError):
+                croniter.expand(expr, strict=True, day_or=False)
+
     def test_is_valid_strict_with_year(self):
         # Feb 29 in a leap year - valid
         self.assertTrue(croniter.is_valid("0 0 29 2 * 0 2024", strict=True))
@@ -1890,6 +1944,14 @@ class CroniterTest(base.TestCase):
             croniter.match("0 0 10 * fri", datetime(2020, 6, 12, 0, 0, 0, 0), day_or=False)
         )
 
+    def test_match_timestamp(self):
+        ts = datetime_to_timestamp(datetime(2019, 1, 14, 0, 0, 0))
+        self.assertEqual(ts, 1547424000.0)
+        self.assertTrue(croniter.match("0 0 * * *", ts))
+        self.assertTrue(croniter.match("0 0 * * *", int(ts)))
+        self.assertTrue(croniter.match("0 0 * * *", ts + 59))
+        self.assertFalse(croniter.match("0 0 * * *", ts + 61))
+
     def test_match_precision(self):
         # Default precision for 5-field cron is 60 seconds
         # so 59 seconds off still matches
@@ -2029,6 +2091,15 @@ class CroniterTest(base.TestCase):
                 day_or=False,
             )
         )
+
+    def test_match_range_timestamp(self):
+        start = datetime_to_timestamp(datetime(2019, 1, 13, 12, 0, 0))
+        stop = datetime_to_timestamp(datetime(2019, 1, 14, 0, 0, 0))
+        self.assertTrue(croniter.match_range("0 12 * * *", start, stop))
+        start = datetime_to_timestamp(datetime(2019, 1, 13, 13, 0, 0))
+        stop = datetime_to_timestamp(datetime(2019, 1, 13, 15, 0, 0))
+        self.assertFalse(croniter.match_range("0 12 * * *", start, stop))
+        self.assertTrue(croniter.match_range("0 12 * * *", datetime(2019, 1, 13, 12, 0, 0), stop))
 
     def test_dst_issue90_st31ny(self):
         """Test DST gap with cron job every day at 02:01.

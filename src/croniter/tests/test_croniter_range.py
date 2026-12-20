@@ -75,6 +75,13 @@ class CroniterRangeTest(base.TestCase):
             ret = list(croniter_range(start, stop, "0 0 * * *"))
             self.assertIsInstance(ret[0], rtype)
 
+    def test_invalid_ret_type(self):
+        start = datetime(2019, 1, 1)
+        stop = datetime(2019, 1, 3)
+        for ret_type in (str, int, "float", 1):
+            with self.assertRaises(TypeError):
+                list(croniter_range(start, stop, "0 0 * * *", ret_type=ret_type))
+
     def test_input_type_exceptions(self):
         dt_start1 = datetime(2019, 1, 1)
         dt_stop1 = datetime(2020, 1, 1)
@@ -206,6 +213,21 @@ class CroniterRangeTest(base.TestCase):
             list(croniter_range(start, stop, "0 0 * * *"))
         except CroniterBadTypeRangeError:
             self.fail("should not be triggered")
+
+    def test_mixed_int_and_float_timestamps(self):
+        # An int and a float are both UNIX timestamps, e.g. 0 and time.time().
+        expected = [0.0, 86400.0, 172800.0]
+        self.assertEqual(list(croniter_range(0, 172800.0, "0 0 * * *")), expected)
+        self.assertEqual(list(croniter_range(0.0, 172800, "0 0 * * *")), expected)
+        self.assertEqual(list(croniter_range(172800, 0.0, "0 0 * * *")), expected[::-1])
+
+    def test_mixed_date_and_datetime(self):
+        # A datetime is a date subclass, but the two cannot be compared, so this used
+        # to fail with a bare "'<' not supported" TypeError.
+        with self.assertRaises(CroniterBadTypeRangeError):
+            list(croniter_range(datetime(2020, 1, 1), date(2020, 1, 3), "0 0 * * *"))
+        with self.assertRaises(CroniterBadTypeRangeError):
+            list(croniter_range(date(2020, 1, 1), datetime(2020, 1, 3), "0 0 * * *"))
 
     def test_configure_second_location(self):
         start = datetime(2016, 12, 2, 0, 0, 0)
