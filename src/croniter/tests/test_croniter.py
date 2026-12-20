@@ -1595,6 +1595,12 @@ class CroniterTest(base.TestCase):
         # weekday forms intersect with day-of-month instead of unioning.
         for expr in ("0 0 31 2 *", "0 0 31 2 ?", "0 0 31 2 1#1", "0 0 31 2 l1"):
             self.assertFalse(croniter.is_valid(expr, strict=True), expr)
+        # With day_or=False both day fields must hold, so the weekday side
+        # rescues nothing: these schedules never fire.
+        for expr in ("0 0 31 2 1", "0 0 30 2 */2"):
+            self.assertFalse(croniter.is_valid(expr, strict=True, day_or=False), expr)
+            with self.assertRaises(CroniterBadCronError):
+                croniter.expand(expr, strict=True, day_or=False)
 
     def test_is_valid_strict_with_year(self):
         # Feb 29 in a leap year - valid

@@ -1105,6 +1105,7 @@ class croniter:
         from_timestamp_tz=None,
         strict=False,
         strict_year=None,
+        day_or=True,
     ):
         if not isinstance(expr_format, str):
             raise CroniterBadTypeRangeError(
@@ -1504,8 +1505,9 @@ class croniter:
             # (see _calc_next), so "0 0 31 2 1" fires on February Mondays even
             # though February has no 31st. The "#" and "L" weekday forms are
             # excluded because they intersect with day-of-month instead, so an
-            # impossible day-of-month still rules those expressions out.
-            dow_rescues = expanded[DOW_FIELD] != ["*"] and not nth_weekday_of_month
+            # impossible day-of-month still rules those expressions out. With
+            # day_or=False both fields must hold, so nothing is rescued.
+            dow_rescues = day_or and expanded[DOW_FIELD] != ["*"] and not nth_weekday_of_month
             if "l" not in days and days != ["*"] and months != ["*"] and not dow_rescues:
                 int_days = [d for d in days if isinstance(d, int) and d not in nearest_weekday]
                 int_months = [m for m in months if isinstance(m, int)]
@@ -1548,6 +1550,7 @@ class croniter:
         from_timestamp_tz: Optional[datetime.tzinfo] = None,
         strict: bool = False,
         strict_year: Optional[Union[int, list[int]]] = None,
+        day_or: bool = True,
     ) -> tuple[list[ExpandedExpression], dict[int, set[int]]]:
         """
         Expand a cron expression format into a noramlized format of
@@ -1586,6 +1589,11 @@ class croniter:
         # On the hour every 15 seconds
         >>> croniter.expand('0 0 * * * */15')
         ([[0], [0], ['*'], ['*'], ['*'], [0, 15, 30, 45]], {})
+
+        With ``strict=True``, pass the same ``day_or`` the schedule is run with:
+        under the default ``day_or=True`` a restricted plain day-of-week fires on
+        its own, so it rescues an impossible day-of-month ("0 0 31 2 1" runs on
+        February Mondays); with ``day_or=False`` it does not.
         """
         try:
             expanded, nth_weekday_of_month, _expressions, _nearest_weekday = cls._expand(
@@ -1596,6 +1604,7 @@ class croniter:
                 from_timestamp_tz=from_timestamp_tz,
                 strict=strict,
                 strict_year=strict_year,
+                day_or=day_or,
             )
             return expanded, nth_weekday_of_month
         except (ValueError,) as exc:
@@ -1639,6 +1648,7 @@ class croniter:
         second_at_beginning=False,
         strict=False,
         strict_year=None,
+        day_or=True,
     ):
         if hash_id is not None:
             if not isinstance(hash_id, (bytes, str)):
@@ -1652,6 +1662,7 @@ class croniter:
                 second_at_beginning=second_at_beginning,
                 strict=strict,
                 strict_year=strict_year,
+                day_or=day_or,
             )
         except (CroniterError, CroniterBadTypeRangeError):
             return False

@@ -4,6 +4,15 @@ Changelog
 8.0.1 (unreleased)
 ------------------
 
+Bugfixes
+~~~~~~~~
+- ``is_valid(strict=True)`` and ``expand(strict=True)`` no longer reject an
+  impossible day of month when a restricted plain day-of-week can still fire under
+  the default ``day_or=True``: ``0 0 31 2 1`` runs on February Mondays and is now
+  valid. Both take a new ``day_or`` parameter, matching the constructor; with
+  ``day_or=False`` the expression is still rejected. The ``#`` and ``L`` weekday
+  forms intersect with the day of month, so they rescue nothing.
+
 Documentation
 ~~~~~~~~~~~~~
 - Document that the ``L`` (last day of week) form, as in ``L5``, intersects with a
