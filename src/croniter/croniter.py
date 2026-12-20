@@ -1128,9 +1128,14 @@ class croniter:
             "@hourly": ("0 * * * *", "h * * * * h"),
             "@daily": ("0 0 * * *", "h h * * * h"),
             "@weekly": ("0 0 * * 0", "h h * * h h"),
-            "@monthly": ("0 0 1 * *", "h h h * * h"),
-            "@yearly": ("0 0 1 1 *", "h h h h * h"),
-            "@annually": ("0 0 1 1 *", "h h h h * h"),
+            # The hashed day of month is drawn from 1-28, as in Jenkins, so
+            # the schedule fires in every month: a bare "h" there draws
+            # 1-31, which makes "@monthly" skip short months and can make
+            # "@yearly" name a date that never occurs (31 November,
+            # 30 February) and raise CroniterBadDateError instead of firing.
+            "@monthly": ("0 0 1 * *", "h h h(1-28) * * h"),
+            "@yearly": ("0 0 1 1 *", "h h h(1-28) h * h"),
+            "@annually": ("0 0 1 1 *", "h h h(1-28) h * h"),
         }
 
         efl = expr_format.lower()

@@ -15,6 +15,13 @@ Bugfixes
 - ``croniter_range()`` rejects a ``ret_type`` other than ``float`` or ``datetime``
   with ``TypeError``, as ``get_next()`` does, instead of silently yielding
   datetimes.
+- Hashed ``@monthly``, ``@yearly`` and ``@annually`` now draw the day of month
+  from 1-28, as Jenkins does, instead of 1-31. A bare ``h`` there could name a
+  day a month does not have: ``@monthly`` skipped short months, and
+  ``@yearly`` could name a date that never occurs (31 November, 30 February)
+  and raise ``CroniterBadDateError`` instead of firing. Hashed keyword
+  schedules move to the new day; a bare ``H`` written out in the day-of-month
+  field still draws 1-31.
 
 Documentation
 ~~~~~~~~~~~~~

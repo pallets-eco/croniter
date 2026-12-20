@@ -564,9 +564,9 @@ What they evaluate to depends on whether you supply hash_id: no hash_id correspo
     @hourly      0 * * * *    H * * * * H
     @daily       0 0 * * *    H H * * * H
     @weekly      0 0 * * 0    H H * * H H
-    @monthly     0 0 1 * *    H H H * * H
-    @yearly      0 0 1 1 *    H H H H * H
-    @annually    0 0 1 1 *    H H H H * H
+    @monthly     0 0 1 * *    H H H(1-28) * * H
+    @yearly      0 0 1 1 *    H H H(1-28) H * H
+    @annually    0 0 1 1 *    H H H(1-28) H * H
     ============ ============ ================
 
 Upgrading
