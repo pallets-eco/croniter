@@ -412,7 +412,7 @@ toml = [
 
 [[package]]
 name = "croniter"
-version = "8.0.1"
+version = "8.0.2.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "python-dateutil" },
