@@ -22,6 +22,10 @@ Bugfixes
   and raise ``CroniterBadDateError`` instead of firing. Hashed keyword
   schedules move to the new day; a bare ``H`` written out in the day-of-month
   field still draws 1-31.
+- With ``expand_from_start_time=True``, ``get_next``, ``get_prev``, ``all_next``
+  and ``all_prev`` now reject an epoch ``start_time`` (``0`` or ``0.0``) with
+  ``ValueError`` like any other explicit ``start_time``, instead of silently
+  re-anchoring iteration at 1970-01-01. (#347)
 
 Documentation
 ~~~~~~~~~~~~~
