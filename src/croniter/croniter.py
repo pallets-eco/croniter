@@ -1739,6 +1739,8 @@ def croniter_range(
         auto_rt = float
     if ret_type is None:
         ret_type = auto_rt
+    elif not (isinstance(ret_type, type) and issubclass(ret_type, (float, datetime.datetime))):
+        raise TypeError("Invalid ret_type, only 'float' or 'datetime' is acceptable.")
     forward = _instant(start) < _instant(stop)
     # The nudge below belongs to the iteration, not to the expression: it puts the
     # cursor one microsecond outside the interval so that a fire time landing on a
@@ -1788,7 +1790,7 @@ def croniter_range(
     try:
         dt = step()
         while cont(dt):
-            if ret_type is float:
+            if issubclass(ret_type, float):
                 yield ic.get_current(float)
             else:
                 yield dt
