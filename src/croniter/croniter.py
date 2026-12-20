@@ -1105,6 +1105,7 @@ class croniter:
         from_timestamp_tz=None,
         strict=False,
         strict_year=None,
+        day_or=True,
     ):
         if not isinstance(expr_format, str):
             raise CroniterBadTypeRangeError(
@@ -1127,9 +1128,14 @@ class croniter:
             "@hourly": ("0 * * * *", "h * * * * h"),
             "@daily": ("0 0 * * *", "h h * * * h"),
             "@weekly": ("0 0 * * 0", "h h * * h h"),
-            "@monthly": ("0 0 1 * *", "h h h * * h"),
-            "@yearly": ("0 0 1 1 *", "h h h h * h"),
-            "@annually": ("0 0 1 1 *", "h h h h * h"),
+            # The hashed day of month is drawn from 1-28, as in Jenkins, so
+            # the schedule fires in every month: a bare "h" there draws
+            # 1-31, which makes "@monthly" skip short months and can make
+            # "@yearly" name a date that never occurs (31 November,
+            # 30 February) and raise CroniterBadDateError instead of firing.
+            "@monthly": ("0 0 1 * *", "h h h(1-28) * * h"),
+            "@yearly": ("0 0 1 1 *", "h h h(1-28) h * h"),
+            "@annually": ("0 0 1 1 *", "h h h(1-28) h * h"),
         }
 
         efl = expr_format.lower()
@@ -1499,7 +1505,15 @@ class croniter:
             # Only a literal day-of-month can name a day a month is too short for.
             # "l" is the month's own last day, and a "W" day is clamped to it, so a
             # field holding either always resolves, whatever the month.
-            if "l" not in days and days != ["*"] and months != ["*"]:
+            # A restricted plain day-of-week also rescues the expression: under
+            # the default day_or=True semantics it is unioned with day-of-month
+            # (see _calc_next), so "0 0 31 2 1" fires on February Mondays even
+            # though February has no 31st. The "#" and "L" weekday forms are
+            # excluded because they intersect with day-of-month instead, so an
+            # impossible day-of-month still rules those expressions out. With
+            # day_or=False both fields must hold, so nothing is rescued.
+            dow_rescues = day_or and expanded[DOW_FIELD] != ["*"] and not nth_weekday_of_month
+            if "l" not in days and days != ["*"] and months != ["*"] and not dow_rescues:
                 int_days = [d for d in days if isinstance(d, int) and d not in nearest_weekday]
                 int_months = [m for m in months if isinstance(m, int)]
                 if int_days and int_months:
@@ -1541,6 +1555,7 @@ class croniter:
         from_timestamp_tz: Optional[datetime.tzinfo] = None,
         strict: bool = False,
         strict_year: Optional[Union[int, list[int]]] = None,
+        day_or: bool = True,
     ) -> tuple[list[ExpandedExpression], dict[int, set[int]]]:
         """
         Expand a cron expression format into a noramlized format of
@@ -1579,6 +1594,11 @@ class croniter:
         # On the hour every 15 seconds
         >>> croniter.expand('0 0 * * * */15')
         ([[0], [0], ['*'], ['*'], ['*'], [0, 15, 30, 45]], {})
+
+        With ``strict=True``, pass the same ``day_or`` the schedule is run with:
+        under the default ``day_or=True`` a restricted plain day-of-week fires on
+        its own, so it rescues an impossible day-of-month ("0 0 31 2 1" runs on
+        February Mondays); with ``day_or=False`` it does not.
         """
         try:
             expanded, nth_weekday_of_month, _expressions, _nearest_weekday = cls._expand(
@@ -1589,6 +1609,7 @@ class croniter:
                 from_timestamp_tz=from_timestamp_tz,
                 strict=strict,
                 strict_year=strict_year,
+                day_or=day_or,
             )
             return expanded, nth_weekday_of_month
         except (ValueError,) as exc:
@@ -1632,6 +1653,7 @@ class croniter:
         second_at_beginning=False,
         strict=False,
         strict_year=None,
+        day_or=True,
     ):
         if hash_id is not None:
             if not isinstance(hash_id, (bytes, str)):
@@ -1645,6 +1667,7 @@ class croniter:
                 second_at_beginning=second_at_beginning,
                 strict=strict,
                 strict_year=strict_year,
+                day_or=day_or,
             )
         except (CroniterError, CroniterBadTypeRangeError):
             return False
@@ -1753,6 +1776,8 @@ def croniter_range(
         auto_rt = float
     if ret_type is None:
         ret_type = auto_rt
+    elif not (isinstance(ret_type, type) and issubclass(ret_type, (float, datetime.datetime))):
+        raise TypeError("Invalid ret_type, only 'float' or 'datetime' is acceptable.")
     forward = _instant(start) < _instant(stop)
     # The nudge below belongs to the iteration, not to the expression: it puts the
     # cursor one microsecond outside the interval so that a fire time landing on a
@@ -1802,7 +1827,7 @@ def croniter_range(
     try:
         dt = step()
         while cont(dt):
-            if ret_type is float:
+            if issubclass(ret_type, float):
                 yield ic.get_current(float)
             else:
                 yield dt

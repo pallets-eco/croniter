@@ -6,6 +6,26 @@ Changelog
 
 Bugfixes
 ~~~~~~~~
+- ``is_valid(strict=True)`` and ``expand(strict=True)`` no longer reject an
+  impossible day of month when a restricted plain day-of-week can still fire under
+  the default ``day_or=True``: ``0 0 31 2 1`` runs on February Mondays and is now
+  valid. Both take a new ``day_or`` parameter, matching the constructor; with
+  ``day_or=False`` the expression is still rejected. The ``#`` and ``L`` weekday
+  forms intersect with the day of month, so they rescue nothing.
+- ``croniter_range()`` rejects a ``ret_type`` other than ``float`` or ``datetime``
+  with ``TypeError``, as ``get_next()`` does, instead of silently yielding
+  datetimes.
+- Hashed ``@monthly``, ``@yearly`` and ``@annually`` now draw the day of month
+  from 1-28, as Jenkins does, instead of 1-31. A bare ``h`` there could name a
+  day a month does not have: ``@monthly`` skipped short months, and
+  ``@yearly`` could name a date that never occurs (31 November, 30 February)
+  and raise ``CroniterBadDateError`` instead of firing. Hashed keyword
+  schedules move to the new day; a bare ``H`` written out in the day-of-month
+  field still draws 1-31.
+- With ``expand_from_start_time=True``, ``get_next``, ``get_prev``, ``all_next``
+  and ``all_prev`` now reject an epoch ``start_time`` (``0`` or ``0.0``) with
+  ``ValueError`` like any other explicit ``start_time``, instead of silently
+  re-anchoring iteration at 1970-01-01. (#347)
 - ``croniter_range()`` accepts an ``int`` and a ``float`` timestamp as its two
   bounds, as in ``croniter_range(0, time.time(), expr)``. Both are UNIX timestamps,
   but the "same type" check rejected the mix with ``CroniterBadTypeRangeError``. A

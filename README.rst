@@ -141,7 +141,17 @@ leap year checking without adding a year field to the expression::
     >>> croniter.is_valid('0 0 29 2 *', strict=True, strict_year=2023)  # False (not a leap year)
     >>> croniter.is_valid('0 0 29 2 *', strict=True, strict_year=[2023, 2024])  # True (2024 is a leap year)
 
-The ``strict`` and ``strict_year`` parameters are also available on ``expand()``::
+When both the day-of-month and a plain day-of-week are restricted, the default
+``day_or=True`` fires on either, so an impossible day-of-month does not make the
+expression invalid. Pass the ``day_or`` you run the schedule with::
+
+    >>> croniter.is_valid('0 0 31 2 1', strict=True)  # True (fires on February Mondays)
+    >>> croniter.is_valid('0 0 31 2 1', strict=True, day_or=False)  # False (never fires)
+
+The ``#`` and ``L`` day-of-week forms always intersect with the day of month, so
+``0 0 31 2 1#1`` and ``0 0 31 2 L1`` stay invalid.
+
+The ``strict``, ``strict_year`` and ``day_or`` parameters are also available on ``expand()``::
 
     >>> croniter.expand('0 0 31 2 *', strict=True)  # raises CroniterBadCronError
 
@@ -554,9 +564,9 @@ What they evaluate to depends on whether you supply hash_id: no hash_id correspo
     @hourly      0 * * * *    H * * * * H
     @daily       0 0 * * *    H H * * * H
     @weekly      0 0 * * 0    H H * * H H
-    @monthly     0 0 1 * *    H H H * * H
-    @yearly      0 0 1 1 *    H H H H * H
-    @annually    0 0 1 1 *    H H H H * H
+    @monthly     0 0 1 * *    H H H(1-28) * * H
+    @yearly      0 0 1 1 *    H H H(1-28) H * H
+    @annually    0 0 1 1 *    H H H(1-28) H * H
     ============ ============ ================
 
 Upgrading

@@ -75,6 +75,13 @@ class CroniterRangeTest(base.TestCase):
             ret = list(croniter_range(start, stop, "0 0 * * *"))
             self.assertIsInstance(ret[0], rtype)
 
+    def test_invalid_ret_type(self):
+        start = datetime(2019, 1, 1)
+        stop = datetime(2019, 1, 3)
+        for ret_type in (str, int, "float", 1):
+            with self.assertRaises(TypeError):
+                list(croniter_range(start, stop, "0 0 * * *", ret_type=ret_type))
+
     def test_input_type_exceptions(self):
         dt_start1 = datetime(2019, 1, 1)
         dt_stop1 = datetime(2020, 1, 1)
