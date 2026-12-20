@@ -31,6 +31,9 @@ Bugfixes
   but the "same type" check rejected the mix with ``CroniterBadTypeRangeError``. A
   ``date`` mixed with a ``datetime`` is now rejected by that check instead of
   failing later with ``TypeError: '<' not supported``. (#344)
+- Accept UNIX timestamps (``float``/``int``) as the ``testdate`` of
+  ``croniter.match`` and the ``from_datetime``/``to_datetime`` of
+  ``croniter.match_range``. Timestamps are read as UTC, like ``croniter_range``.
 
 Documentation
 ~~~~~~~~~~~~~

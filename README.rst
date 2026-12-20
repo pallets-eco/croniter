@@ -437,6 +437,13 @@ Test for a match_range with (>=2.0.3)::
 
 The ``precision_in_seconds`` parameter is also available on ``match_range``.
 
+``match`` and ``match_range`` also accept UNIX timestamps (``float`` or ``int``)
+in place of the datetime arguments. They are read as UTC, like the ``start``
+and ``stop`` of ``croniter_range``::
+
+    >>> croniter.match("0 0 * * *", 1547424000)  # 2019-01-14 00:00:00 UTC
+    True
+
 Gaps between date matches
 =========================
 For performance reasons, croniter limits the amount of CPU cycles spent attempting to find the next match.
