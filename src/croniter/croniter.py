@@ -1505,17 +1505,8 @@ class croniter:
             # impossible day-of-month alone does not make the schedule
             # impossible. The '#'/'L' day-of-week forms intersect with the
             # day-of-month instead, so they do not rescue it.
-            dow_rescues = (
-                day_or
-                and expanded[DOW_FIELD] != ["*"]
-                and not nth_weekday_of_month
-            )
-            if (
-                not dow_rescues
-                and "l" not in days
-                and days != ["*"]
-                and months != ["*"]
-            ):
+            dow_rescues = day_or and expanded[DOW_FIELD] != ["*"] and not nth_weekday_of_month
+            if not dow_rescues and "l" not in days and days != ["*"] and months != ["*"]:
                 int_days = [d for d in days if isinstance(d, int) and d not in nearest_weekday]
                 int_months = [m for m in months if isinstance(m, int)]
                 if int_days and int_months:
