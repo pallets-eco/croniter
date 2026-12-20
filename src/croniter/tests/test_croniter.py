@@ -1579,9 +1579,7 @@ class CroniterTest(base.TestCase):
         self.assertTrue(croniter.is_valid("0 0 31 2 1", strict=True))
         self.assertTrue(croniter.is_valid("0 0 31 4 5", strict=True))
         # With day_or=False both restrictions must hold, so it never fires.
-        self.assertFalse(
-            croniter.is_valid("0 0 31 2 1", strict=True, day_or=False)
-        )
+        self.assertFalse(croniter.is_valid("0 0 31 2 1", strict=True, day_or=False))
         # The '#'/'L' day-of-week forms intersect with the day-of-month,
         # so they cannot rescue an impossible day-of-month either.
         self.assertFalse(croniter.is_valid("0 0 31 2 L5", strict=True))
