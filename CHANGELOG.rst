@@ -12,6 +12,9 @@ Bugfixes
   valid. Both take a new ``day_or`` parameter, matching the constructor; with
   ``day_or=False`` the expression is still rejected. The ``#`` and ``L`` weekday
   forms intersect with the day of month, so they rescue nothing.
+- ``croniter_range()`` rejects a ``ret_type`` other than ``float`` or ``datetime``
+  with ``TypeError``, as ``get_next()`` does, instead of silently yielding
+  datetimes.
 
 Documentation
 ~~~~~~~~~~~~~
