@@ -26,6 +26,11 @@ Bugfixes
   and ``all_prev`` now reject an epoch ``start_time`` (``0`` or ``0.0``) with
   ``ValueError`` like any other explicit ``start_time``, instead of silently
   re-anchoring iteration at 1970-01-01. (#347)
+- ``croniter_range()`` accepts an ``int`` and a ``float`` timestamp as its two
+  bounds, as in ``croniter_range(0, time.time(), expr)``. Both are UNIX timestamps,
+  but the "same type" check rejected the mix with ``CroniterBadTypeRangeError``. A
+  ``date`` mixed with a ``datetime`` is now rejected by that check instead of
+  failing later with ``TypeError: '<' not supported``. (#344)
 
 Documentation
 ~~~~~~~~~~~~~

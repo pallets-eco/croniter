@@ -1726,6 +1726,22 @@ class croniter:
         return (max(tdp, tdt) - min(tdp, tdt)).total_seconds() < duration_in_second
 
 
+def _range_bound_kind(value):
+    """Group croniter_range bounds that can be compared with each other.
+
+    An ``int`` and a ``float`` are both UNIX timestamps, so they belong together. A
+    ``datetime`` is a ``date`` subclass but cannot be ordered against a plain ``date``,
+    so the two are kept apart.
+    """
+    if isinstance(value, (int, float)):
+        return float
+    if isinstance(value, datetime.datetime):
+        return datetime.datetime
+    if isinstance(value, datetime.date):
+        return datetime.date
+    return type(value)
+
+
 def croniter_range(
     start,
     stop,
@@ -1749,9 +1765,7 @@ def croniter_range(
     _croniter = _croniter or croniter
     auto_rt = datetime.datetime
     # type is used in first if branch for perfs reasons
-    if type(start) is not type(stop) and not (
-        isinstance(start, type(stop)) or isinstance(stop, type(start))
-    ):
+    if type(start) is not type(stop) and _range_bound_kind(start) != _range_bound_kind(stop):
         raise CroniterBadTypeRangeError(
             f"The start and stop must be same type.  {type(start)} != {type(stop)}"
         )
