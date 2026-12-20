@@ -1105,6 +1105,7 @@ class croniter:
         from_timestamp_tz=None,
         strict=False,
         strict_year=None,
+        day_or=True,
     ):
         if not isinstance(expr_format, str):
             raise CroniterBadTypeRangeError(
@@ -1499,7 +1500,22 @@ class croniter:
             # Only a literal day-of-month can name a day a month is too short for.
             # "l" is the month's own last day, and a "W" day is clamped to it, so a
             # field holding either always resolves, whatever the month.
-            if "l" not in days and days != ["*"] and months != ["*"]:
+            # With the default day_or, a restricted plain day-of-week field
+            # fires on its own ("0 0 31 2 1" runs on February Mondays), so an
+            # impossible day-of-month alone does not make the schedule
+            # impossible. The '#'/'L' day-of-week forms intersect with the
+            # day-of-month instead, so they do not rescue it.
+            dow_rescues = (
+                day_or
+                and expanded[DOW_FIELD] != ["*"]
+                and not nth_weekday_of_month
+            )
+            if (
+                not dow_rescues
+                and "l" not in days
+                and days != ["*"]
+                and months != ["*"]
+            ):
                 int_days = [d for d in days if isinstance(d, int) and d not in nearest_weekday]
                 int_months = [m for m in months if isinstance(m, int)]
                 if int_days and int_months:
@@ -1541,6 +1557,7 @@ class croniter:
         from_timestamp_tz: Optional[datetime.tzinfo] = None,
         strict: bool = False,
         strict_year: Optional[Union[int, list[int]]] = None,
+        day_or: bool = True,
     ) -> tuple[list[ExpandedExpression], dict[int, set[int]]]:
         """
         Expand a cron expression format into a noramlized format of
@@ -1589,6 +1606,7 @@ class croniter:
                 from_timestamp_tz=from_timestamp_tz,
                 strict=strict,
                 strict_year=strict_year,
+                day_or=day_or,
             )
             return expanded, nth_weekday_of_month
         except (ValueError,) as exc:
@@ -1632,6 +1650,7 @@ class croniter:
         second_at_beginning=False,
         strict=False,
         strict_year=None,
+        day_or=True,
     ):
         if hash_id is not None:
             if not isinstance(hash_id, (bytes, str)):
@@ -1645,6 +1664,7 @@ class croniter:
                 second_at_beginning=second_at_beginning,
                 strict=strict,
                 strict_year=strict_year,
+                day_or=day_or,
             )
         except (CroniterError, CroniterBadTypeRangeError):
             return False
