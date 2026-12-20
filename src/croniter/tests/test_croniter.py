@@ -6,6 +6,7 @@ import random
 import subprocess
 import sys
 import unittest
+from unittest import mock
 import zoneinfo
 from datetime import date, datetime, timedelta, timezone
 from functools import partial
@@ -2978,6 +2979,17 @@ class CroniterTest(base.TestCase):
         with self.assertRaises(CroniterBadCronError) as ctx:
             croniter.expand(f"{digits} * * * *")
         self.assertNotIn("Traceback", str(ctx.exception))
+
+    def test_unexpected_value_error_message_has_no_traceback(self):
+        # A plain ValueError from a parsing step croniter does not guard is
+        # reported as a bad expression with the underlying message only; the
+        # traceback stays on __cause__, out of the message an application shows.
+        with mock.patch.object(croniter, "_expand", side_effect=ValueError("boom")):
+            with self.assertRaises(CroniterBadCronError) as ctx:
+                croniter.expand("* * * * *")
+        self.assertEqual(str(ctx.exception), "[* * * * *] is not acceptable: boom")
+        self.assertNotIn("Traceback", str(ctx.exception))
+        self.assertIsInstance(ctx.exception.__cause__, ValueError)
 
     def test_issue280(self):
         # day-of-month 0 must be rejected in the seconds and years forms too,

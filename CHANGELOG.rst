@@ -4,6 +4,14 @@ Changelog
 8.0.2 (unreleased)
 ------------------
 
+Bugfixes
+~~~~~~~~
+- ``expand()`` and ``is_valid()`` no longer put a formatted traceback in the
+  ``CroniterBadCronError`` message when an expression trips an unexpected
+  ``ValueError`` while being parsed. The message is now the expression and the
+  underlying error, like croniter's other parse errors, and the traceback stays on
+  the exception's ``__cause__``. An application that shows the message to whoever
+  typed the expression no longer shows croniter's file paths and source lines.
 
 8.0.1 (2026-12-20)
 ------------------

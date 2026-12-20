@@ -10,7 +10,6 @@ import random
 import re
 import struct
 import sys
-import traceback as _traceback
 from time import time
 from typing import Any, Literal, Optional, Union
 
@@ -1636,11 +1635,15 @@ class croniter:
                 day_or=day_or,
             )
             return expanded, nth_weekday_of_month
-        except (ValueError,) as exc:
+        except ValueError as exc:
             if isinstance(exc, CroniterError):
                 raise
-            trace = _traceback.format_exc()
-            raise CroniterBadCronError(trace)
+            # A plain ValueError here is a parsing step croniter did not guard.
+            # Report it as a bad expression, with the underlying message only:
+            # the traceback stays on ``__cause__`` for logs and debuggers, never
+            # in the message an application may show to whoever typed the
+            # expression.
+            raise CroniterBadCronError(f"[{expr_format}] is not acceptable: {exc}") from exc
 
     @classmethod
     def _get_low_from_current_date_number(cls, field_index, step, from_timestamp, tzinfo=None):
