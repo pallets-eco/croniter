@@ -1813,6 +1813,15 @@ def croniter_range(
         ret_type = auto_rt
     elif not (isinstance(ret_type, type) and issubclass(ret_type, (float, datetime.datetime))):
         raise TypeError("Invalid ret_type, only 'float' or 'datetime' is acceptable.")
+    # A plain date bound means midnight at the start of that day. Convert both
+    # bounds up front: the iterator needs datetimes, and only the ends-inclusive
+    # nudge below used to produce them (a date plus or minus a microsecond is a
+    # datetime), so date bounds with exclude_ends=True reached set_current()
+    # still as dates and raised CroniterBadTypeRangeError.
+    if isinstance(start, datetime.date) and not isinstance(start, datetime.datetime):
+        start = datetime.datetime.combine(start, datetime.time())
+    if isinstance(stop, datetime.date) and not isinstance(stop, datetime.datetime):
+        stop = datetime.datetime.combine(stop, datetime.time())
     forward = _instant(start) < _instant(stop)
     # The nudge below belongs to the iteration, not to the expression: it puts the
     # cursor one microsecond outside the interval so that a fire time landing on a
@@ -1820,10 +1829,6 @@ def croniter_range(
     # stepped field from the start time, so it has to read the start time the
     # caller asked for, not the nudged one.
     expand_start = start
-    if isinstance(start, datetime.date) and not isinstance(start, datetime.datetime):
-        # The iterator needs a datetime, which a date start otherwise only becomes
-        # through the nudge; the requested start of a day is its midnight.
-        expand_start = datetime.datetime.combine(start, datetime.time())
     if not exclude_ends:
         ms1 = relativedelta(microseconds=1)
         if forward:  # Forward (normal) time order

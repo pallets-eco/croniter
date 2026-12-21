@@ -12,6 +12,12 @@ Bugfixes
   underlying error, like croniter's other parse errors, and the traceback stays on
   the exception's ``__cause__``. An application that shows the message to whoever
   typed the expression no longer shows croniter's file paths and source lines.
+- ``croniter_range()`` accepts plain ``date`` bounds with ``exclude_ends=True``.
+  A date bound means midnight at the start of that day, but only the
+  ends-inclusive microsecond nudge used to turn it into a ``datetime``, so with
+  ``exclude_ends=True`` the date reached the iterator unchanged and raised
+  ``CroniterBadTypeRangeError``. Both bounds are now converted up front, and the
+  ends-inclusive results are unchanged.
 
 8.0.1 (2026-12-20)
 ------------------
