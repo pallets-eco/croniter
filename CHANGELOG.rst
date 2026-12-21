@@ -12,6 +12,10 @@ Bugfixes
   underlying error, like croniter's other parse errors, and the traceback stays on
   the exception's ``__cause__``. An application that shows the message to whoever
   typed the expression no longer shows croniter's file paths and source lines.
+- Iterating, matching and ranging over times before 1970 or after 3000 works on
+  Windows, where ``datetime.fromtimestamp()`` raises ``OSError: [Errno 22] Invalid
+  argument`` for them. A start time in that range failed right away, and
+  ``get_prev()`` failed on reaching a fire time before the epoch.
 
 8.0.1 (2026-12-20)
 ------------------
