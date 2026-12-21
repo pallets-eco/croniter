@@ -307,6 +307,24 @@ class CroniterRangeTest(base.TestCase):
         rev = list(croniter_range(date(2020, 1, 3), date(2020, 1, 1), "0 0 * * *"))
         self.assertEqual(rev, days[::-1])
 
+    def test_date_bounds_exclude_ends(self):
+        # Only the ends-inclusive microsecond nudge turned a date bound into a
+        # datetime, so with exclude_ends=True the date reached set_current()
+        # unchanged and raised CroniterBadTypeRangeError. A date bound is the
+        # midnight of that day, excluded here like any other bound.
+        fwd = list(
+            croniter_range(date(2020, 1, 1), date(2020, 1, 3), "0 0 * * *", exclude_ends=True)
+        )
+        self.assertEqual(fwd, [datetime(2020, 1, 2)])
+        rev = list(
+            croniter_range(date(2020, 1, 3), date(2020, 1, 1), "0 0 * * *", exclude_ends=True)
+        )
+        self.assertEqual(rev, [datetime(2020, 1, 2)])
+        same = list(
+            croniter_range(date(2020, 1, 2), date(2020, 1, 2), "0 0 * * *", exclude_ends=True)
+        )
+        self.assertEqual(same, [])
+
     def test_expand_from_start_time_phases_on_the_requested_start(self):
         # The microsecond the ends-inclusive nudge takes off the start used to reach
         # the expansion, so */15 phased on minute 59 of the previous day.
@@ -356,8 +374,8 @@ class CroniterRangeTest(base.TestCase):
         )
 
     def test_expand_from_start_time_with_date_bounds(self):
-        # A date start is not a datetime until the nudge makes it one, so the
-        # expansion takes the midnight of the requested day.
+        # A date start means the midnight of the requested day, and the
+        # expansion phases on that midnight, not on the nudged bound.
         start, stop = date(2024, 1, 1), date(2024, 1, 2)
         expected = [datetime(2024, 1, 1, h) for h in (0, 5, 10, 15, 20)] + [datetime(2024, 1, 2)]
         self.assertEqual(list(croniter_range(start, stop, "0 */5 * * *")), expected)
