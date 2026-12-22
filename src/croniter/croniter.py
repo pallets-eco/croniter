@@ -66,10 +66,12 @@ def _utc_from_timestamp(timestamp: float) -> datetime.datetime:
     """
     Converts a UNIX `timestamp` into an aware UTC `datetime` object.
     """
-    # Not fromtimestamp(): it overflows after 2038 on some 32-bit systems, see
-    # https://github.com/python/cpython/issues/101069, and on Windows it raises
-    # OSError before 1970 and after 3000.
-    return EPOCH + datetime.timedelta(seconds=timestamp)
+    if OVERFLOW32B_MODE or sys.platform == "win32":
+        # fromtimestamp() overflows after 2038 on some 32-bit systems, see
+        # https://github.com/python/cpython/issues/101069, and on Windows it raises
+        # OSError before 1970 and after 3000.
+        return EPOCH + datetime.timedelta(seconds=timestamp)
+    return datetime.datetime.fromtimestamp(timestamp, UTC_DT)
 
 
 M_ALPHAS: dict[str, Union[int, str]] = {
