@@ -12,6 +12,13 @@ Bugfixes
   underlying error, like croniter's other parse errors, and the traceback stays on
   the exception's ``__cause__``. An application that shows the message to whoever
   typed the expression no longer shows croniter's file paths and source lines.
+- ``croniter.match_range()`` no longer misses fire times when the range starts or ends
+  in the hour that a DST change repeats. It measured the range, and the distance to the
+  last fire time, as wall-clock differences, and moved a bound in the second pass of
+  that hour back to the first one. When New York falls back, ``0 * * * *`` did not match
+  between 01:55 (-04:00) and 01:00 (-05:00), five minutes later. Both are now measured
+  in real elapsed time, as in ``croniter_range()``, and so is ``precision_in_seconds``,
+  in ``match()`` too. Naive datetimes and timestamps are unaffected.
 
 8.0.1 (2026-12-20)
 ------------------
