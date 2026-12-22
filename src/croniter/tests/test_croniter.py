@@ -2102,6 +2102,62 @@ class CroniterTest(base.TestCase):
         self.assertFalse(croniter.match_range("0 12 * * *", start, stop))
         self.assertTrue(croniter.match_range("0 12 * * *", datetime(2019, 1, 13, 12, 0, 0), stop))
 
+    def test_match_range_across_dst_fold(self):
+        """New York falls back 2024-11-03 02:00 -> 01:00, so 01:00-01:59 occurs twice."""
+
+        def first_pass(hour, minute):
+            return datetime(2024, 11, 3, hour, minute, tzinfo=tz)
+
+        def second_pass(hour, minute):
+            return datetime(2024, 11, 3, hour, minute, tzinfo=tz, fold=1)
+
+        for tz in (
+            zoneinfo.ZoneInfo("America/New_York"),
+            dateutil.tz.gettz("America/New_York"),
+        ):
+            for expr, start, stop, expected in (
+                # One real hour, although both bounds read 01:30.
+                ("0 * * * *", first_pass(1, 30), second_pass(1, 30), True),
+                # Five real minutes, although the wall clock runs backwards.
+                ("0 * * * *", first_pass(1, 55), second_pass(1, 0), True),
+                ("50 * * * *", first_pass(1, 55), second_pass(1, 0), False),
+                # Only the first 01:45 is in the interval.
+                ("45 1 * * *", first_pass(1, 40), second_pass(1, 10), True),
+                ("20 1 * * *", first_pass(1, 40), second_pass(1, 10), False),
+                # The stop is past the fold and only the second 01:00 is in the interval.
+                ("0 1 * * *", first_pass(1, 50), first_pass(2, 5), True),
+                # Both bounds are in the second pass.
+                ("15 1 * * *", second_pass(1, 10), second_pass(1, 20), True),
+                ("15 1 * * *", second_pass(1, 20), second_pass(1, 40), False),
+            ):
+                with self.subTest(tz=tz, expr=expr, start=start, stop=stop):
+                    self.assertEqual(croniter.match_range(expr, start, stop), expected)
+                    # The same instants in pytz, which has a tzinfo object per UTC offset.
+                    ny = pytz.timezone("America/New_York")
+                    self.assertEqual(
+                        croniter.match_range(expr, start.astimezone(ny), stop.astimezone(ny)),
+                        expected,
+                    )
+
+    def test_match_precision_across_dst_change(self):
+        """``precision_in_seconds`` is real elapsed time, not a wall clock difference."""
+        tz = zoneinfo.ZoneInfo("America/New_York")
+        # 00:50 is 80 minutes before the second 01:10.
+        testdate = datetime(2024, 11, 3, 1, 10, tzinfo=tz, fold=1)
+        self.assertFalse(croniter.match("50 0 * * *", testdate, precision_in_seconds=1800))
+        self.assertTrue(croniter.match("50 0 * * *", testdate, precision_in_seconds=4801))
+        # 2024-03-10 02:00 -> 03:00: 01:50 is 20 minutes before 03:10.
+        testdate = datetime(2024, 3, 10, 3, 10, tzinfo=tz)
+        self.assertTrue(croniter.match("50 1 * * *", testdate, precision_in_seconds=1800))
+
+    def test_match_range_open_lower_bound(self):
+        """A lower bound that has no UTC equivalent still works."""
+        tz = zoneinfo.ZoneInfo("Europe/Berlin")
+        start = datetime.min.replace(tzinfo=tz)
+        self.assertTrue(
+            croniter.match_range("0 0 * * *", start, datetime(2024, 7, 1, 12, 0, tzinfo=tz))
+        )
+
     def test_dst_issue90_st31ny(self):
         """Test DST gap with cron job every day at 02:01.
 

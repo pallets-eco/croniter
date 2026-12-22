@@ -1749,7 +1749,7 @@ class croniter:
         )
         tdp = cron.get_current(datetime.datetime)
         if not tdp.microsecond:
-            tdp += relativedelta(microseconds=1)
+            tdp = _shift(tdp, relativedelta(microseconds=1))
         cron.set_current(tdp, force=True)
         try:
             tdt = cron.get_prev()
@@ -1757,8 +1757,12 @@ class croniter:
             return False
         if precision_in_seconds is None:
             precision_in_seconds = 1 if len(cron.expanded) > UNIX_CRON_LEN else 60
-        duration_in_second = (to_datetime - from_datetime).total_seconds() + precision_in_seconds
-        return (max(tdp, tdt) - min(tdp, tdt)).total_seconds() < duration_in_second
+        # Subtracting two aware datetimes that share a tzinfo compares their wall
+        # clocks. With one side in UTC the result is the real elapsed time.
+        duration_in_second = (
+            _instant(to_datetime) - from_datetime
+        ).total_seconds() + precision_in_seconds
+        return (_instant(tdp) - tdt).total_seconds() < duration_in_second
 
 
 def _range_bound_kind(value):
