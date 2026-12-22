@@ -14,7 +14,7 @@ from time import time
 from typing import Any, Literal, Optional, Union
 
 from dateutil.relativedelta import relativedelta
-from dateutil.tz import datetime_exists, tzutc
+from dateutil.tz import datetime_exists
 
 ExpandedExpression = list[Union[int, Literal["*", "l"]]]
 
@@ -60,6 +60,19 @@ except OverflowError:
 
 UTC_DT = datetime.timezone.utc
 EPOCH = datetime.datetime.fromtimestamp(0, UTC_DT)
+
+
+def _utc_from_timestamp(timestamp: float) -> datetime.datetime:
+    """
+    Converts a UNIX `timestamp` into an aware UTC `datetime` object.
+    """
+    if OVERFLOW32B_MODE or sys.platform == "win32":
+        # fromtimestamp() overflows after 2038 on some 32-bit systems, see
+        # https://github.com/python/cpython/issues/101069, and on Windows it raises
+        # OSError before 1970 and after 3000.
+        return EPOCH + datetime.timedelta(seconds=timestamp)
+    return datetime.datetime.fromtimestamp(timestamp, UTC_DT)
+
 
 M_ALPHAS: dict[str, Union[int, str]] = {
     "jan": 1,
@@ -452,15 +465,8 @@ class croniter:
         """
         if tzinfo is MARKER:  # allow to give tzinfo=None even if self.tzinfo is set
             tzinfo = self.tzinfo
-        if OVERFLOW32B_MODE:
-            # degraded mode to workaround Y2038
-            # see https://github.com/python/cpython/issues/101069
-            result = EPOCH.replace(tzinfo=None) + datetime.timedelta(seconds=timestamp)
-        else:
-            result = datetime.datetime.fromtimestamp(timestamp, tz=tzutc()).replace(tzinfo=None)
-        if tzinfo:
-            result = result.replace(tzinfo=UTC_DT).astimezone(tzinfo)
-        return result
+        result = _utc_from_timestamp(timestamp)
+        return result.astimezone(tzinfo) if tzinfo else result.replace(tzinfo=None)
 
     _timestamp_to_datetime = timestamp_to_datetime  # retrocompat
 
@@ -1650,7 +1656,7 @@ class croniter:
         # Read the start time back in its own timezone. A naive start_time was
         # converted to a timestamp as if it were UTC, so UTC round-trips it to the
         # same wall clock and nothing changes for that case.
-        dt = datetime.datetime.fromtimestamp(from_timestamp, tz=tzinfo or UTC_DT)
+        dt = _utc_from_timestamp(from_timestamp).astimezone(tzinfo or UTC_DT)
         if field_index == MINUTE_FIELD:
             return dt.minute % step
         if field_index == HOUR_FIELD:
@@ -1732,13 +1738,9 @@ class croniter:
         hash_id=None,
     ):
         if isinstance(to_datetime, (float, int)):
-            to_datetime = datetime.datetime.fromtimestamp(to_datetime, tzutc()).replace(
-                tzinfo=None
-            )
+            to_datetime = _utc_from_timestamp(to_datetime).replace(tzinfo=None)
         if isinstance(from_datetime, (float, int)):
-            from_datetime = datetime.datetime.fromtimestamp(from_datetime, tzutc()).replace(
-                tzinfo=None
-            )
+            from_datetime = _utc_from_timestamp(from_datetime).replace(tzinfo=None)
         cron = cls(
             cron_expression,
             to_datetime,
@@ -1805,9 +1807,7 @@ def croniter_range(
             f"The start and stop must be same type.  {type(start)} != {type(stop)}"
         )
     if isinstance(start, (float, int)):
-        start, stop = (
-            datetime.datetime.fromtimestamp(t, tzutc()).replace(tzinfo=None) for t in (start, stop)
-        )
+        start, stop = (_utc_from_timestamp(t).replace(tzinfo=None) for t in (start, stop))
         auto_rt = float
     if ret_type is None:
         ret_type = auto_rt

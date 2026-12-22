@@ -3669,6 +3669,33 @@ class CroniterTest(base.TestCase):
         self.assertEqual(croniter("0 0 * * 2-6/3", epoch).expanded[dow], [2, 5])
         self.assertEqual(efst("0 0 * * */3", epoch, dow), [1, 4])
 
+    def test_times_outside_the_windows_timestamp_range(self):
+        """On Windows ``datetime.fromtimestamp`` rejects times before 1970 and after 3000."""
+        expr = "10 6 3 * *"
+        start = datetime(1970, 1, 2)
+        self.assertEqual(croniter(expr, start).get_prev(datetime), datetime(1969, 12, 3, 6, 10))
+        self.assertEqual(croniter(expr, 86400).get_prev(), -2483400.0)
+        self.assertEqual(
+            croniter(expr, datetime(1960, 1, 1)).get_next(datetime), datetime(1960, 1, 3, 6, 10)
+        )
+        tz = zoneinfo.ZoneInfo("Europe/Paris")
+        self.assertEqual(
+            croniter(expr, start.replace(tzinfo=tz)).get_prev(datetime),
+            datetime(1969, 12, 3, 6, 10, tzinfo=tz),
+        )
+        self.assertEqual(
+            croniter(
+                "*/7 * * * *", datetime(1969, 12, 31, 23, 3), expand_from_start_time=True
+            ).expanded[0][:3],
+            [3, 10, 17],
+        )
+        self.assertTrue(croniter.match(expr, -2483400))
+        self.assertTrue(croniter.match_range(expr, -2483401, 0))
+        self.assertEqual(list(croniter_range(-2483401, 0, expr)), [-2483400.0])
+        self.assertEqual(
+            croniter(expr, datetime(3001, 2, 1)).get_next(datetime), datetime(3001, 2, 3, 6, 10)
+        )
+
     def test_expand_from_start_time_with_hashed_divisor(self):
         """A hashed or random divisor takes its phase from the start time.
 
