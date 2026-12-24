@@ -919,8 +919,22 @@ class croniter:
 
             offset_delta = _timezone_delta(now, aware_time)
             if not offset_delta:
-                # There was no DST change.
-                return aware_time
+                # Even when `now` and `aware_time` share the same UTC offset
+                # (e.g., an annual/monthly schedule jumping across a full DST
+                # cycle), `now` itself may lie inside an ambiguous DST fold
+                # whose other occurrence is a closer successor.
+                localize = getattr(now.tzinfo, "localize", None)
+                if localize is not None:
+                    now_other_fold = localize(
+                        now.replace(tzinfo=None), is_dst=not bool(now.dst())
+                    )
+                else:
+                    now_other_fold = now.replace(fold=1 - now.fold)
+                if _is_successor(now_other_fold, now, is_prev):
+                    offset_delta = _timezone_delta(now, now_other_fold)
+                if not offset_delta:
+                    # There was no DST change.
+                    return aware_time
 
             # There was a DST change. So check if there is a alternative cron time
             # for the other UTC offset.

@@ -2389,6 +2389,33 @@ class CroniterTest(base.TestCase):
         prv = croniter("* 3 * * *", start).get_prev(datetime)
         self.assertEqual(prv.isoformat(), "2023-04-02T03:44:00+13:45")
 
+    def test_dst_fold_when_regular_candidate_shares_offset(self):
+        ny = zoneinfo.ZoneInfo("America/New_York")
+
+        # Forward: regular candidate lands a year later in EDT (-04:00), same
+        # offset as `now`, but the second pass of the fold is 1 hour later.
+        t1 = datetime(2026, 11, 1, 1, 59, tzinfo=ny, fold=0)
+        t2 = croniter("59 1 1 11 *", t1).get_next(datetime)
+        self.assertEqual(t2.isoformat(), "2026-11-01T01:59:00-05:00")
+        self.assertEqual(croniter("59 1 1 11 *", t2).get_prev(datetime).isoformat(), t1.isoformat())
+
+        # Earlier wall-clock inside the same fold (16 minutes later, not 1 year later).
+        nxt = croniter("15 1 1 11 *", t1).get_next(datetime)
+        self.assertEqual(nxt.isoformat(), "2026-11-01T01:15:00-05:00")
+
+        # Backward: regular candidate lands 11 months earlier in EST (-05:00),
+        # same offset as `t2`, but `t1` is 1 hour earlier in EDT (-04:00).
+        prv = croniter("59 1 * 11 0", t2).get_prev(datetime)
+        self.assertEqual(prv.isoformat(), "2026-11-01T01:59:00-04:00")
+
+        # Same check with pytz.
+        ny_pytz = pytz.timezone("America/New_York")
+        p_t1 = ny_pytz.localize(datetime(2026, 11, 1, 1, 59), is_dst=True)
+        p_t2 = croniter("59 1 1 11 *", p_t1).get_next(datetime)
+        self.assertEqual(p_t2.isoformat(), "2026-11-01T01:59:00-05:00")
+        p_prv = croniter("59 1 * 11 0", p_t2).get_prev(datetime)
+        self.assertEqual(p_prv.isoformat(), "2026-11-01T01:59:00-04:00")
+
     def test_nth_wday_simple(self):
         def f(y, m, w):
             return croniter._get_nth_weekday_of_month(y, m, w)
