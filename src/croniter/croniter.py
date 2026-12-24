@@ -305,6 +305,37 @@ class CroniterNotAlphaError(CroniterBadCronError):
     """Cron syntax contains an invalid day or month abbreviation"""
 
 
+def _check_timestamp(value: Any, name: str) -> None:
+    """Reject a UNIX timestamp that cannot be converted to a ``datetime``.
+
+    ``float("nan")`` and ``float("inf")`` are real numbers, so they pass the type
+    check every timestamp argument makes and only fail further in, inside
+    ``datetime.fromtimestamp()`` or ``int()``, with a bare ``ValueError`` or
+    ``OverflowError`` from outside croniter's own exception hierarchy. A finite
+    value the conversion cannot take, ``1e300`` or ``1e18``, leaks an
+    ``OverflowError`` or an ``OSError`` the same way, so the conversion is tried
+    here instead of range-checked: what it accepts is narrower than ``datetime``
+    on some platforms and depends on ``OVERFLOW32B_MODE``.
+    """
+    if isinstance(value, float) and not math.isfinite(value):
+        raise CroniterBadTypeRangeError(f"{name} must be a finite UNIX timestamp, not {value!r}")
+    if not isinstance(value, (int, float)):
+        # Another numbers.Real, which set_current() stores as it is instead of
+        # converting, so there is nothing to check it against.
+        return
+    try:
+        # The conversion timestamp_to_datetime() makes, degraded 32-bit path
+        # included, so a timestamp that mode supports is not rejected here.
+        if OVERFLOW32B_MODE:
+            EPOCH.replace(tzinfo=None) + datetime.timedelta(seconds=value)
+        else:
+            datetime.datetime.fromtimestamp(value, tz=tzutc())
+    except (OverflowError, OSError, ValueError):
+        raise CroniterBadTypeRangeError(
+            f"{name} must be a UNIX timestamp that datetime can represent, not {value!r}"
+        ) from None
+
+
 class croniter:
     MONTHS_IN_YEAR = 12
 
@@ -432,6 +463,8 @@ class croniter:
                     "start_time must be a datetime or a UNIX timestamp (a real number), "
                     f"not {type(start_time).__name__!r}"
                 )
+            else:
+                _check_timestamp(start_time, "start_time")
             self.start_time = start_time
             self.dst_start_time = start_time
             self.cur = start_time
@@ -1110,6 +1143,8 @@ class croniter:
             raise CroniterBadTypeRangeError(
                 f"expr_format must be a str, not {type(expr_format).__name__!r}"
             )
+        if from_timestamp is not None:
+            _check_timestamp(from_timestamp, "from_timestamp")
         # Normalize hash_id the same way __init__ and is_valid do: every
         # entry point (constructor, expand, is_valid) funnels through here,
         # so a str hash_id must be encoded -- not rejected by crc32 -- and
@@ -1732,10 +1767,12 @@ class croniter:
         hash_id=None,
     ):
         if isinstance(to_datetime, (float, int)):
+            _check_timestamp(to_datetime, "to_datetime")
             to_datetime = datetime.datetime.fromtimestamp(to_datetime, tzutc()).replace(
                 tzinfo=None
             )
         if isinstance(from_datetime, (float, int)):
+            _check_timestamp(from_datetime, "from_datetime")
             from_datetime = datetime.datetime.fromtimestamp(from_datetime, tzutc()).replace(
                 tzinfo=None
             )
@@ -1805,6 +1842,8 @@ def croniter_range(
             f"The start and stop must be same type.  {type(start)} != {type(stop)}"
         )
     if isinstance(start, (float, int)):
+        _check_timestamp(start, "start")
+        _check_timestamp(stop, "stop")
         start, stop = (
             datetime.datetime.fromtimestamp(t, tzutc()).replace(tzinfo=None) for t in (start, stop)
         )

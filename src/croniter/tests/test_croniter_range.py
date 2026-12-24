@@ -221,6 +221,25 @@ class CroniterRangeTest(base.TestCase):
         self.assertEqual(list(croniter_range(0.0, 172800, "0 0 * * *")), expected)
         self.assertEqual(list(croniter_range(172800, 0.0, "0 0 * * *")), expected[::-1])
 
+    def test_non_finite_timestamp_bounds(self):
+        # nan and inf are floats, so they got past the bound type check and only
+        # failed inside datetime.fromtimestamp, with a bare ValueError or
+        # OverflowError.
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(CroniterBadTypeRangeError):
+                list(croniter_range(bad, 172800.0, "0 0 * * *"))
+            with self.assertRaises(CroniterBadTypeRangeError):
+                list(croniter_range(0.0, bad, "0 0 * * *"))
+
+    def test_out_of_range_timestamp_bounds(self):
+        # A finite bound datetime cannot represent leaked an OverflowError or an
+        # OSError out of the same conversion.
+        for bad in (1e300, -1e300, 1e18, 253402300800):
+            with self.assertRaises(CroniterBadTypeRangeError):
+                list(croniter_range(bad, 172800.0, "0 0 * * *"))
+            with self.assertRaises(CroniterBadTypeRangeError):
+                list(croniter_range(0.0, bad, "0 0 * * *"))
+
     def test_mixed_date_and_datetime(self):
         # A datetime is a date subclass, but the two cannot be compared, so this used
         # to fail with a bare "'<' not supported" TypeError.

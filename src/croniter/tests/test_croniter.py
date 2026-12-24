@@ -1556,6 +1556,50 @@ class CroniterTest(base.TestCase):
         it.set_current(ts, force=True)
         self.assertIs(it.cur, ts)
 
+    def test_non_finite_timestamp_rejected(self):
+        # nan and inf are real numbers, so they passed every timestamp type check
+        # and only failed inside datetime.fromtimestamp()/int(), with a bare
+        # ValueError or OverflowError from outside croniter's exception hierarchy.
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter("0 0 * * *", start_time=bad)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter("0 0 * * *", 0).set_current(bad, force=True)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter("0 0 * * *", 0).get_next(datetime, start_time=bad)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter.match("0 0 * * *", bad)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter.match_range("0 0 * * *", bad, 0.0)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter.match_range("0 0 * * *", 0.0, bad)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter.expand("*/15 * * * *", from_timestamp=bad)
+        # Finite timestamps, including the epoch, are unaffected.
+        self.assertEqual(croniter("0 0 * * *", 0).get_next(datetime), datetime(1970, 1, 2))
+        self.assertTrue(croniter.match("0 0 * * *", 0.0))
+        self.assertTrue(croniter.match_range("0 0 * * *", 0, 86400))
+
+    def test_out_of_range_timestamp_rejected(self):
+        # A finite timestamp datetime cannot represent leaked the same bare
+        # exceptions the non-finite ones did, an OverflowError or an OSError out
+        # of datetime.fromtimestamp() rather than a ValueError.
+        for bad in (1e300, -1e300, 1e18, 253402300800):
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter("0 0 * * *", start_time=bad)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter("0 0 * * *", 0).set_current(bad, force=True)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter("0 0 * * *", 0).get_next(datetime, start_time=bad)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter.match("0 0 * * *", bad)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter.match_range("0 0 * * *", bad, 0.0)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter.match_range("0 0 * * *", 0.0, bad)
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter.expand("*/15 * * * *", from_timestamp=bad)
+
     def test_non_string_expression_type(self):
         # Non-str expressions must raise croniter's own type error instead of
         # leaking a raw AttributeError/TypeError from inside the parser.
