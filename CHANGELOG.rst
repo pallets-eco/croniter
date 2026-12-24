@@ -6,17 +6,21 @@ Changelog
 
 Bugfixes
 ~~~~~~~~
-- Reject a non-finite UNIX timestamp instead of letting ``datetime.fromtimestamp``
-  raise. ``float("nan")`` and ``float("inf")`` are real numbers, so they passed the
-  type check on every timestamp argument and then failed with a bare ``ValueError``
-  or ``OverflowError`` from outside croniter's exception hierarchy:
-  ``croniter(expr, nan)`` built an iterator that raised on its first ``get_next()``,
-  and ``croniter.match()``, ``croniter.match_range()``, ``croniter_range()`` and
+- Reject a UNIX timestamp that cannot be converted to a ``datetime`` instead of
+  letting ``datetime.fromtimestamp`` raise. ``float("nan")`` and ``float("inf")``
+  are real numbers, so they passed the type check on every timestamp argument and
+  then failed with a bare ``ValueError`` or ``OverflowError`` from outside
+  croniter's exception hierarchy; a finite but unrepresentable value such as
+  ``1e300``, ``1e18`` or ``253402300800`` leaked an ``OverflowError`` or an
+  ``OSError`` from the same conversion. ``croniter(expr, nan)`` built an iterator
+  that raised on its first ``get_next()``, and ``croniter.match()``,
+  ``croniter.match_range()``, ``croniter_range()`` and
   ``expand(from_timestamp=...)`` raised at the call. The ``start_time`` of the
   constructor, ``get_next()``, ``get_prev()`` and ``set_current()``, the bounds of
   ``match()``, ``match_range()`` and ``croniter_range()``, and ``from_timestamp``
-  now raise ``CroniterBadTypeRangeError`` for such a value. Finite timestamps,
-  including ``0``, are unaffected.
+  now raise ``CroniterBadTypeRangeError`` for such a value. Timestamps croniter
+  could already use, including ``0`` and the ones the 32-bit degraded mode
+  supports, are unaffected.
 - ``expand()`` and ``is_valid()`` no longer put a formatted traceback in the
   ``CroniterBadCronError`` message when an expression trips an unexpected
   ``ValueError`` while being parsed. The message is now the expression and the

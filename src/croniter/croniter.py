@@ -306,15 +306,34 @@ class CroniterNotAlphaError(CroniterBadCronError):
 
 
 def _check_timestamp(value: Any, name: str) -> None:
-    """Reject a UNIX timestamp that is not a finite number.
+    """Reject a UNIX timestamp that cannot be converted to a ``datetime``.
 
     ``float("nan")`` and ``float("inf")`` are real numbers, so they pass the type
     check every timestamp argument makes and only fail further in, inside
     ``datetime.fromtimestamp()`` or ``int()``, with a bare ``ValueError`` or
-    ``OverflowError`` from outside croniter's own exception hierarchy.
+    ``OverflowError`` from outside croniter's own exception hierarchy. A finite
+    value the conversion cannot take, ``1e300`` or ``1e18``, leaks an
+    ``OverflowError`` or an ``OSError`` the same way, so the conversion is tried
+    here instead of range-checked: what it accepts is narrower than ``datetime``
+    on some platforms and depends on ``OVERFLOW32B_MODE``.
     """
     if isinstance(value, float) and not math.isfinite(value):
         raise CroniterBadTypeRangeError(f"{name} must be a finite UNIX timestamp, not {value!r}")
+    if not isinstance(value, (int, float)):
+        # Another numbers.Real, which set_current() stores as it is instead of
+        # converting, so there is nothing to check it against.
+        return
+    try:
+        # The conversion timestamp_to_datetime() makes, degraded 32-bit path
+        # included, so a timestamp that mode supports is not rejected here.
+        if OVERFLOW32B_MODE:
+            EPOCH.replace(tzinfo=None) + datetime.timedelta(seconds=value)
+        else:
+            datetime.datetime.fromtimestamp(value, tz=tzutc())
+    except (OverflowError, OSError, ValueError):
+        raise CroniterBadTypeRangeError(
+            f"{name} must be a UNIX timestamp that datetime can represent, not {value!r}"
+        ) from None
 
 
 class croniter:
