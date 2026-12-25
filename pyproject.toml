@@ -108,6 +108,7 @@ line_length = 99
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/croniter"]
+exclude = ["src/croniter/tests"]
 
 [tool.mypy]
 exclude = [
