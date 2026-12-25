@@ -925,9 +925,7 @@ class croniter:
                 # whose other occurrence is a closer successor.
                 localize = getattr(now.tzinfo, "localize", None)
                 if localize is not None:
-                    now_other_fold = localize(
-                        now.replace(tzinfo=None), is_dst=not bool(now.dst())
-                    )
+                    now_other_fold = localize(now.replace(tzinfo=None), is_dst=not bool(now.dst()))
                 else:
                     now_other_fold = now.replace(fold=1 - now.fold)
                 if _is_successor(now_other_fold, now, is_prev):

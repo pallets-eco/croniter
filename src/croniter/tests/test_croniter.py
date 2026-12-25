@@ -2397,7 +2397,9 @@ class CroniterTest(base.TestCase):
         t1 = datetime(2026, 11, 1, 1, 59, tzinfo=ny, fold=0)
         t2 = croniter("59 1 1 11 *", t1).get_next(datetime)
         self.assertEqual(t2.isoformat(), "2026-11-01T01:59:00-05:00")
-        self.assertEqual(croniter("59 1 1 11 *", t2).get_prev(datetime).isoformat(), t1.isoformat())
+        self.assertEqual(
+            croniter("59 1 1 11 *", t2).get_prev(datetime).isoformat(), t1.isoformat()
+        )
 
         # Earlier wall-clock inside the same fold (16 minutes later, not 1 year later).
         nxt = croniter("15 1 1 11 *", t1).get_next(datetime)
