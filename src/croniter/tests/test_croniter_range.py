@@ -2,7 +2,7 @@
 
 import unittest
 import zoneinfo
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 import pytz
 
@@ -228,6 +228,27 @@ class CroniterRangeTest(base.TestCase):
             list(croniter_range(datetime(2020, 1, 1), date(2020, 1, 3), "0 0 * * *"))
         with self.assertRaises(CroniterBadTypeRangeError):
             list(croniter_range(date(2020, 1, 1), datetime(2020, 1, 3), "0 0 * * *"))
+
+    def test_mixed_naive_and_aware_datetime(self):
+        # Both bounds are datetimes, but a naive one cannot be ordered against an
+        # aware one, so this used to fail with a bare "can't compare offset-naive
+        # and offset-aware datetimes" TypeError on the first next().
+        naive = datetime(2020, 1, 1)
+        aware = datetime(2020, 1, 3, tzinfo=timezone.utc)
+        with self.assertRaises(CroniterBadTypeRangeError):
+            list(croniter_range(naive, aware, "0 0 * * *"))
+        with self.assertRaises(CroniterBadTypeRangeError):
+            list(croniter_range(aware, naive, "0 0 * * *"))
+        # Two aware bounds are ordered as instants, so different zones still work.
+        paris = zoneinfo.ZoneInfo("Europe/Paris")
+        self.assertEqual(
+            list(croniter_range(aware, datetime(2020, 1, 5, 1, tzinfo=paris), "0 0 * * *")),
+            [
+                datetime(2020, 1, 3, tzinfo=timezone.utc),
+                datetime(2020, 1, 4, tzinfo=timezone.utc),
+                datetime(2020, 1, 5, tzinfo=timezone.utc),
+            ],
+        )
 
     def test_configure_second_location(self):
         start = datetime(2016, 12, 2, 0, 0, 0)

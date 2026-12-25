@@ -1739,6 +1739,10 @@ class croniter:
             from_datetime = datetime.datetime.fromtimestamp(from_datetime, tzutc()).replace(
                 tzinfo=None
             )
+        # The window is measured by subtracting the two bounds from each other below,
+        # which needs the same kind of bound on both sides. A numeric bound is read as
+        # UTC and became naive just above.
+        _check_range_bounds(from_datetime, to_datetime, "from_datetime", "to_datetime")
         cron = cls(
             cron_expression,
             to_datetime,
@@ -1762,19 +1766,33 @@ class croniter:
 
 
 def _range_bound_kind(value):
-    """Group croniter_range bounds that can be compared with each other.
+    """Group interval bounds that can be compared with each other.
 
     An ``int`` and a ``float`` are both UNIX timestamps, so they belong together. A
     ``datetime`` is a ``date`` subclass but cannot be ordered against a plain ``date``,
-    so the two are kept apart.
+    so the two are kept apart. A naive ``datetime`` cannot be ordered against an aware
+    one either, so the UTC offset belongs to the kind as much as the type does.
     """
     if isinstance(value, (int, float)):
         return float
     if isinstance(value, datetime.datetime):
-        return datetime.datetime
+        return datetime.datetime, value.utcoffset() is not None
     if isinstance(value, datetime.date):
         return datetime.date
     return type(value)
+
+
+def _check_range_bounds(start, stop, start_name="start", stop_name="stop"):
+    """Reject a pair of interval bounds that cannot be ordered against each other."""
+    if _range_bound_kind(start) == _range_bound_kind(stop):
+        return
+    if type(start) is type(stop):
+        raise CroniterBadTypeRangeError(
+            f"The {start_name} and {stop_name} must both be naive or both be timezone aware."
+        )
+    raise CroniterBadTypeRangeError(
+        f"The {start_name} and {stop_name} must be same type.  {type(start)} != {type(stop)}"
+    )
 
 
 def croniter_range(
@@ -1799,11 +1817,7 @@ def croniter_range(
     """
     _croniter = _croniter or croniter
     auto_rt = datetime.datetime
-    # type is used in first if branch for perfs reasons
-    if type(start) is not type(stop) and _range_bound_kind(start) != _range_bound_kind(stop):
-        raise CroniterBadTypeRangeError(
-            f"The start and stop must be same type.  {type(start)} != {type(stop)}"
-        )
+    _check_range_bounds(start, stop)
     if isinstance(start, (float, int)):
         start, stop = (
             datetime.datetime.fromtimestamp(t, tzutc()).replace(tzinfo=None) for t in (start, stop)

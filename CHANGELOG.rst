@@ -6,6 +6,15 @@ Changelog
 
 Bugfixes
 ~~~~~~~~
+- ``croniter_range()`` and ``croniter.match_range()`` reject a naive and an aware
+  ``datetime`` as their two bounds with ``CroniterBadTypeRangeError``, instead of
+  failing later with ``TypeError: can't compare offset-naive and offset-aware
+  datetimes`` from inside the generator, or ``can't subtract offset-naive and
+  offset-aware datetimes`` from ``match_range()``. The two bounds are ordered
+  against each other, and a naive ``datetime`` cannot be ordered against an aware
+  one. ``match_range()`` reads a numeric bound as UTC, so a UNIX timestamp paired
+  with an aware ``datetime`` is rejected the same way. Two naive bounds, two aware
+  bounds and aware bounds in different zones are unchanged.
 - ``expand()`` and ``is_valid()`` no longer put a formatted traceback in the
   ``CroniterBadCronError`` message when an expression trips an unexpected
   ``ValueError`` while being parsed. The message is now the expression and the

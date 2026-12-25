@@ -2102,6 +2102,31 @@ class CroniterTest(base.TestCase):
         self.assertFalse(croniter.match_range("0 12 * * *", start, stop))
         self.assertTrue(croniter.match_range("0 12 * * *", datetime(2019, 1, 13, 12, 0, 0), stop))
 
+    def test_match_range_mixed_naive_and_aware(self):
+        # match_range measures the window by subtracting its two bounds, which used
+        # to fail with a bare "can't subtract offset-naive and offset-aware
+        # datetimes" TypeError. A numeric bound is read as UTC, so it is naive too.
+        naive = datetime(2019, 1, 13, 12, 0, 0)
+        aware = datetime(2019, 1, 13, 15, 0, 0, tzinfo=timezone.utc)
+        for from_datetime, to_datetime in (
+            (naive, aware),
+            (aware, naive),
+            (datetime_to_timestamp(naive), aware),
+            (aware, datetime_to_timestamp(naive)),
+        ):
+            with self.assertRaises(CroniterBadTypeRangeError):
+                croniter.match_range("0 12 * * *", from_datetime, to_datetime)
+        # Bounds of a single kind are unchanged, aware ones included.
+        self.assertTrue(
+            croniter.match_range(
+                "0 12 * * *", datetime(2019, 1, 13, 12, tzinfo=timezone.utc), aware
+            )
+        )
+        self.assertTrue(croniter.match("0 12 * * *", naive))
+        self.assertTrue(
+            croniter.match("0 12 * * *", datetime(2019, 1, 13, 12, tzinfo=timezone.utc))
+        )
+
     def test_dst_issue90_st31ny(self):
         """Test DST gap with cron job every day at 02:01.
 
