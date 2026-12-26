@@ -1502,23 +1502,15 @@ class croniter:
 
             expanded.append(["*"] if (len(res) == 1 and res[0] == "*") else res)
 
-        # Check to make sure the dow combo in use is supported
-        if nth_weekday_of_month:
-            dow_expanded_set = set(expanded[DOW_FIELD])
-            dow_expanded_set = dow_expanded_set.difference(nth_weekday_of_month.keys())
-            dow_expanded_set.discard("*")
-            # A literal weekday that also has a '#n' or 'L' entry ("5,5#3") is removed
-            # by the difference above, and the nth entry then replaces it: the
-            # schedule fires on the 3rd Friday only. Reject it like "5,6#3".
-            if len(dow_literals) != cls.LEN_MEANS_ALL[DOW_FIELD]:
-                dow_expanded_set |= dow_literals & nth_weekday_of_month.keys()
-            # Skip: if it's all weeks instead of wildcard
-            if dow_expanded_set and len(set(expanded[DOW_FIELD])) != cls.LEN_MEANS_ALL[DOW_FIELD]:
-                raise CroniterUnsupportedSyntaxError(
-                    f"day-of-week field does not support mixing literal values and nth"
-                    f" day of week syntax.  Cron: '{expr_format}'"
-                    f"    dow={dow_expanded_set} vs nth={nth_weekday_of_month}"
-                )
+        # The full-week exception applies only when the literals alone cover the week.
+        # The expanded field also counts '#' and 'L' weekdays, so even "0-5,6#2"
+        # can collapse to "*" and silently lose the ordinary weekdays.
+        if nth_weekday_of_month and 0 < len(dow_literals) < cls.LEN_MEANS_ALL[DOW_FIELD]:
+            raise CroniterUnsupportedSyntaxError(
+                "day-of-week field does not support mixing literal values and nth"
+                f" day of week syntax.  Cron: '{expr_format}'"
+                f"    dow={dow_literals} vs nth={nth_weekday_of_month}"
+            )
 
         if strict:
             # Cross-validate day-of-month against month (and optionally year)

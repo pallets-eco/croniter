@@ -12,6 +12,9 @@ Bugfixes
   underlying error, like croniter's other parse errors, and the traceback stays on
   the exception's ``__cause__``. An application that shows the message to whoever
   typed the expression no longer shows croniter's file paths and source lines.
+- Reject a partial list of weekdays mixed with ``#`` or ``L`` even when the
+  combined list names all seven days. For example, ``0 0 * * 0-5,6#2`` used
+  to fire only on the second Saturday, silently dropping Sunday through Friday.
 
 8.0.1 (2026-12-20)
 ------------------

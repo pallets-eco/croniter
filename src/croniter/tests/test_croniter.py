@@ -2591,6 +2591,15 @@ class CroniterTest(base.TestCase):
         # A literal list covering the whole week is still accepted.
         self.assertTrue(croniter.is_valid("0 0 * 1 0-6,sat#3"))
 
+    def test_mixed_weekdays_covering_the_week(self):
+        # Only the literal weekdays count towards a full week. In "0-5,6#2"
+        # the iterator would otherwise drop Sunday through Friday.
+        for expr in ("0 0 * * 0-5,6#2", "0 0 1 * 1-6,L0", "0 0 * * mon-fri,sat#2,sun#1"):
+            with self.subTest(expr=expr):
+                with self.assertRaises(CroniterUnsupportedSyntaxError):
+                    croniter(expr)
+                self.assertFalse(croniter.is_valid(expr))
+
     def test_lwom_mixup_firstlast_sat(self):
         # First saturday, last saturday
         start = datetime(2021, 3, 1)
