@@ -1525,8 +1525,32 @@ class CroniterTest(base.TestCase):
         ):
             self.assertFalse(croniter.is_valid(expr), expr)
             self.assertRaises(CroniterBadCronError, croniter, expr, datetime(2020, 1, 1))
-        # ASCII whitespace still separates fields, repeated or around the expression.
-        self.assertTrue(croniter.is_valid(" 0\t0  *\n* *\n"))
+        # Spaces and tabs still separate fields, repeated or around the expression.
+        self.assertTrue(croniter.is_valid(" 0\t0  * * *\n"))
+
+    def test_line_break_between_fields_rejected(self):
+        # A cron expression is one crontab line: cron ends the line at the newline
+        # and separates the fields of that line with spaces and tabs only. The field
+        # split used to accept the rest of the ASCII whitespace as a separator, so
+        # two crontab lines read as one expression.
+        for expr in (
+            "0 0 * *\n*",  # LINE FEED
+            "0 0 * *\r*",  # CARRIAGE RETURN
+            "0 0 * *\v*",  # LINE TABULATION
+            "0 0 * *\f*",  # FORM FEED
+            "0 0 * * *\n*",
+            "0 0 * * *\n*/5",  # read as a six-field expression firing every 5s
+            "0 0 * * *\n0 12 * * *",
+        ):
+            self.assertFalse(croniter.is_valid(expr), expr)
+            self.assertRaises(CroniterBadCronError, croniter, expr, datetime(2020, 1, 1))
+        # A line read from a file keeps its terminator, so the ends are still trimmed.
+        for expr in ("0 0 * * *\n", "0 0 * * *\r\n", "\n0 0 * * *\n", "\t0 0 * * *\v"):
+            self.assertTrue(croniter.is_valid(expr), expr)
+            self.assertEqual(croniter.expand(expr), croniter.expand("0 0 * * *"))
+        # Including a keyword, which only matched before when nothing surrounded it.
+        self.assertTrue(croniter.is_valid("@daily\n"))
+        self.assertEqual(croniter.expand("@daily\n"), croniter.expand("@daily"))
 
     def test_start_time_type_validation(self):
         # A non-datetime/non-number start_time must be rejected up front, not

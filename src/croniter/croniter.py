@@ -112,6 +112,12 @@ only_int_re = re.compile(r"^\d+$", re.ASCII)
 # ``str.split()`` also splits on Unicode whitespace (no-break space, ideographic
 # space, ...), which cron does not treat as a field separator.
 field_re = re.compile(r"\S+", re.ASCII)
+# A cron expression is one crontab line: cron ends the line at the newline and
+# separates the fields of that line with spaces and tabs only. ``field_re`` splits
+# on the rest of the ASCII whitespace too, so a line break between two fields read
+# as a separator instead of ending the expression.
+ASCII_WHITESPACE = " \t\n\r\v\f"
+line_break_re = re.compile(r"[\n\r\v\f]", re.ASCII)
 
 DAYS = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 WEEKDAYS = "|".join(DOW_ALPHAS.keys())
@@ -1137,7 +1143,14 @@ class croniter:
             "@annually": ("0 0 1 1 *", "h h h(1-28) h * h"),
         }
 
-        efl = expr_format.lower()
+        # Trim the ends the way cron drops the line terminator, then refuse a line
+        # break left between the fields: "0 0 * * *\n*/5" is two crontab lines, not
+        # the six-field expression it was read as.
+        efl = expr_format.lower().strip(ASCII_WHITESPACE)
+        if line_break_re.search(efl):
+            raise CroniterBadCronError(
+                f"[{expr_format}] is not acceptable, a cron expression is a single line"
+            )
         hash_id_expr = 1 if hash_id is not None else 0
         try:
             efl = expr_aliases[efl][hash_id_expr]

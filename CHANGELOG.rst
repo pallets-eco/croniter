@@ -6,6 +6,16 @@ Changelog
 
 Bugfixes
 ~~~~~~~~
+- A line break between two cron fields is no longer read as a field separator.
+  A cron expression is one crontab line, and cron ends that line at the newline
+  and separates its fields with spaces and tabs only, but the field split also
+  accepted ``\n``, ``\r``, ``\v`` and ``\f``, so two crontab lines parsed as
+  one expression: ``is_valid("0 0 * *\n*")`` returned True and scheduled as
+  ``0 0 * * *``, and ``"0 0 * * *\n*/5"`` as a six-field expression firing every
+  five seconds. Such an expression now raises ``CroniterBadCronError``. Leading
+  and trailing ASCII whitespace is trimmed the way cron drops the line
+  terminator, so a schedule read from a file as ``"0 0 * * *\n"`` keeps working,
+  and a keyword with a terminator (``"@daily\n"``) is now accepted too.
 - ``expand()`` and ``is_valid()`` no longer put a formatted traceback in the
   ``CroniterBadCronError`` message when an expression trips an unexpected
   ``ValueError`` while being parsed. The message is now the expression and the
