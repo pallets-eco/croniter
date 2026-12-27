@@ -627,40 +627,17 @@ class croniter:
                 raise CroniterBadDateError("failed to find prev date") from None
             raise CroniterBadDateError("failed to find next date") from None
 
-    def _calc_inner(
-        self,
-        now: datetime.datetime,
-        expanded: list[ExpandedExpression],
-        nth_weekday_of_month: dict[int, set[int]],
-        is_prev: bool,
-    ) -> datetime.datetime:
-        if is_prev:
-            nearest_diff_method = self._get_prev_nearest_diff
-            unaware_time = now.replace(tzinfo=None) - datetime.timedelta(microseconds=1)
-        else:
-            nearest_diff_method = self._get_next_nearest_diff
-            if len(expanded) > UNIX_CRON_LEN:
-                unaware_time = now.replace(tzinfo=None) + datetime.timedelta(seconds=1)
-            else:
-                unaware_time = now.replace(tzinfo=None) + datetime.timedelta(minutes=1)
-        # Calculate the next cron time in local time a.k.a. timezone unaware time.
-        if len(expanded) > UNIX_CRON_LEN:
-            unaware_time = unaware_time.replace(microsecond=0)
-        else:
-            unaware_time = unaware_time.replace(second=0, microsecond=0)
-
-        month = unaware_time.month
-        year = current_year = unaware_time.year
-
-        def proc_year(d):
+    def _calc_date(
+        self, d, expanded, nth_weekday_of_month, is_prev, nearest_diff_method, current_year
+    ):
+        # A change in any field can roll over a larger field. Start again at the year.
+        while abs(d.year - current_year) <= self._max_years_between_matches:
             if len(expanded) == YEAR_CRON_LEN:
-                try:
-                    expanded[YEAR_FIELD].index("*")
-                except ValueError:
+                if "*" not in expanded[YEAR_FIELD]:
                     # use None as range_val to indicate no loop
                     diff_year = nearest_diff_method(d.year, expanded[YEAR_FIELD], None)
                     if diff_year is None:
-                        return None, d
+                        return None
                     if diff_year != 0:
                         if is_prev:
                             d = d.replace(
@@ -680,13 +657,9 @@ class croniter:
                                 minute=0,
                                 second=0,
                             )
-                        return True, d
-            return False, d
+                        continue
 
-        def proc_month(d):
-            try:
-                expanded[MONTH_FIELD].index("*")
-            except ValueError:
+            if "*" not in expanded[MONTH_FIELD]:
                 diff_month = nearest_diff_method(
                     d.month, expanded[MONTH_FIELD], self.MONTHS_IN_YEAR
                 )
@@ -707,18 +680,18 @@ class croniter:
                             minute=0,
                             second=0,
                         )
-                    return True, d
-            return False, d
+                    continue
 
-        def proc_day_of_month(d):
-            try:
-                expanded[DAY_FIELD].index("*")
-            except ValueError:
+            if self.nearest_weekday:
+                changed, d = self._adjust_weekday(d, is_prev)
+                if changed:
+                    continue
+            elif "*" not in expanded[DAY_FIELD]:
+                year, month = d.year, d.month
                 days = _last_day_of_month(year, month)
                 if "l" in expanded[DAY_FIELD] and days == d.day:
-                    return False, d
-
-                if is_prev:
+                    diff_day = 0
+                elif is_prev:
                     prev_month = (month - 2) % self.MONTHS_IN_YEAR + 1
                     prev_year = year - 1 if month == 1 else year
                     days_in_prev_month = _last_day_of_month(prev_year, prev_month)
@@ -735,13 +708,13 @@ class croniter:
                         d = (d + datetime.timedelta(days=diff_day)).replace(
                             hour=0, minute=0, second=0
                         )
-                    return True, d
-            return False, d
+                    continue
 
-        def proc_day_of_week(d):
-            try:
-                expanded[DOW_FIELD].index("*")
-            except ValueError:
+            if nth_weekday_of_month:
+                changed, d = self._adjust_weekday(d, is_prev, nth_weekday_of_month)
+                if changed:
+                    continue
+            elif "*" not in expanded[DOW_FIELD]:
                 diff_day_of_week = nearest_diff_method(d.isoweekday() % 7, expanded[DOW_FIELD], 7)
                 if diff_day_of_week is not None and diff_day_of_week != 0:
                     if is_prev:
@@ -752,10 +725,12 @@ class croniter:
                         d = (d + datetime.timedelta(days=diff_day_of_week)).replace(
                             hour=0, minute=0, second=0
                         )
-                    return True, d
-            return False, d
+                    continue
+            return d
+        return None
 
-        def proc_day_of_week_nth(d):
+    def _adjust_weekday(self, d, is_prev, nth_weekday_of_month=None):
+        if nth_weekday_of_month:
             if "*" in nth_weekday_of_month:
                 s = nth_weekday_of_month["*"]
                 for i in range(0, 7):
@@ -782,7 +757,7 @@ class croniter:
                 if is_prev:
                     d = (d - datetime.timedelta(days=d.day)).replace(hour=23, minute=59, second=59)
                 else:
-                    days = _last_day_of_month(year, month)
+                    days = _last_day_of_month(d.year, d.month)
                     d = (d + datetime.timedelta(days=(days - d.day + 1))).replace(
                         hour=0, minute=0, second=0
                     )
@@ -799,9 +774,8 @@ class croniter:
                     d = (d + datetime.timedelta(days=diff_day)).replace(hour=0, minute=0, second=0)
                 return True, d
             return False, d
-
-        def proc_nearest_weekday(d):
-            """Process W (nearest weekday) day-of-month entries."""
+        else:
+            # Process W (nearest weekday) day-of-month entries.
             candidates = []
             for w_day in self.nearest_weekday:
                 candidate = self._get_nearest_weekday(d.year, d.month, w_day)
@@ -812,7 +786,7 @@ class croniter:
                 if is_prev:
                     d = (d - datetime.timedelta(days=d.day)).replace(hour=23, minute=59, second=59)
                 else:
-                    days = _last_day_of_month(year, month)
+                    days = _last_day_of_month(d.year, d.month)
                     d = (d + datetime.timedelta(days=(days - d.day + 1))).replace(
                         hour=0, minute=0, second=0
                     )
@@ -830,75 +804,62 @@ class croniter:
                 return True, d
             return False, d
 
-        def proc_hour(d):
-            try:
-                expanded[HOUR_FIELD].index("*")
-            except ValueError:
+    def _calc_inner(
+        self,
+        now: datetime.datetime,
+        expanded: list[ExpandedExpression],
+        nth_weekday_of_month: dict[int, set[int]],
+        is_prev: bool,
+    ) -> datetime.datetime:
+        has_seconds = len(expanded) > UNIX_CRON_LEN
+        d = now.replace(tzinfo=None) if now.tzinfo is not None else now
+        if is_prev:
+            nearest_diff_method = self._get_prev_nearest_diff
+            d -= datetime.timedelta(microseconds=1)
+        else:
+            nearest_diff_method = self._get_next_nearest_diff
+            d += datetime.timedelta(seconds=1 if has_seconds else 60)
+        if d.microsecond or (not has_seconds and d.second):
+            d = d.replace(second=d.second if has_seconds else 0, microsecond=0)
+
+        # Recheck the mutable expansion on each search.
+        current_year = d.year
+        check_hour = "*" not in expanded[HOUR_FIELD]
+        check_minute = "*" not in expanded[MINUTE_FIELD]
+        check_second = has_seconds and "*" not in expanded[SECOND_FIELD]
+
+        while True:
+            d = self._calc_date(
+                d, expanded, nth_weekday_of_month, is_prev, nearest_diff_method, current_year
+            )
+            if d is None:
+                break
+            if check_hour:
                 diff_hour = nearest_diff_method(d.hour, expanded[HOUR_FIELD], 24)
                 if diff_hour is not None and diff_hour != 0:
                     if is_prev:
                         d = (d + datetime.timedelta(hours=diff_hour)).replace(minute=59, second=59)
                     else:
                         d = (d + datetime.timedelta(hours=diff_hour)).replace(minute=0, second=0)
-                    return True, d
-            return False, d
+                    continue
 
-        def proc_minute(d):
-            try:
-                expanded[MINUTE_FIELD].index("*")
-            except ValueError:
+            if check_minute:
                 diff_min = nearest_diff_method(d.minute, expanded[MINUTE_FIELD], 60)
                 if diff_min is not None and diff_min != 0:
                     if is_prev:
                         d = (d + datetime.timedelta(minutes=diff_min)).replace(second=59)
                     else:
                         d = (d + datetime.timedelta(minutes=diff_min)).replace(second=0)
-                    return True, d
-            return False, d
+                    continue
 
-        def proc_second(d):
-            if len(expanded) > UNIX_CRON_LEN:
-                try:
-                    expanded[SECOND_FIELD].index("*")
-                except ValueError:
-                    diff_sec = nearest_diff_method(d.second, expanded[SECOND_FIELD], 60)
-                    if diff_sec is not None and diff_sec != 0:
-                        d = d + datetime.timedelta(seconds=diff_sec)
-                        return True, d
-            else:
-                d = d.replace(second=0)
-            return False, d
+            if check_second:
+                diff_sec = nearest_diff_method(d.second, expanded[SECOND_FIELD], 60)
+                if diff_sec:
+                    d += datetime.timedelta(seconds=diff_sec)
+                    continue
 
-        procs = [
-            proc_year,
-            proc_month,
-            (proc_nearest_weekday if self.nearest_weekday else proc_day_of_month),
-            (proc_day_of_week_nth if nth_weekday_of_month else proc_day_of_week),
-            proc_hour,
-            proc_minute,
-            proc_second,
-        ]
-
-        while abs(year - current_year) <= self._max_years_between_matches:
-            next = False
-            stop = False
-            for proc in procs:
-                (changed, unaware_time) = proc(unaware_time)
-                # `None` can be set mostly for year processing
-                # so please see proc_year / _get_prev_nearest_diff / _get_next_nearest_diff
-                if changed is None:
-                    stop = True
-                    break
-                if changed:
-                    month, year = unaware_time.month, unaware_time.year
-                    next = True
-                    break
-            if stop:
-                break
-            if next:
-                continue
-
-            unaware_time = unaware_time.replace(microsecond=0)
+            # Backward adjustments can set seconds to 59 even for minute-only schedules.
+            unaware_time = d.replace(second=0) if not has_seconds and d.second else d
             if now.tzinfo is None:
                 return unaware_time
 
@@ -975,7 +936,7 @@ class croniter:
         `range_val` can also be set to `None` to indicate that there is no loop.
         ( Currently, should only used for `year` field )
         """
-        for i, d in enumerate(to_check):
+        for d in to_check:
             if range_val is not None:
                 if d == "l":
                     # if 'l' then it is the last day of month
@@ -999,19 +960,17 @@ class croniter:
         Range_val can also be set to `None` to indicate that there is no loop.
         ( Currently should only used for `year` field )
         """
-        candidates = to_check[:]
-        candidates.reverse()
-        for d in candidates:
+        for d in reversed(to_check):
             if d != "l" and d <= x:
                 return d - x
-        if "l" in candidates:
+        if "l" in to_check:
             return -x
         # When range_val is None and x not exists in to_check,
         # `None` will be returned to suggest no more available time
         if range_val is None:
             return None
-        candidate = candidates[0]
-        for c in candidates:
+        candidate = to_check[-1]
+        for c in reversed(to_check):
             # fixed: c < range_val
             # this code will reject all 31 day of month, 12 month, 59 second,
             # 23 hour and so on.
