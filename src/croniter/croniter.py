@@ -473,23 +473,46 @@ class croniter:
             )
         if update_current is None:
             update_current = True
-        self.set_current(start_time, force=True)
-        if is_prev is None:
-            is_prev = self._is_prev
-        self._is_prev = is_prev
+        saved = None
+        if not update_current:
+            # Peeking must not move the current iteration, but an explicit
+            # start_time is applied with set_current() below, which also
+            # replaces the timezone. Save the state it overwrites and put
+            # it back afterwards, including when the peek raises.
+            saved = (
+                self.cur,
+                self.tzinfo,
+                self.start_time,
+                self.dst_start_time,
+                self._is_prev,
+            )
+        try:
+            self.set_current(start_time, force=True)
+            if is_prev is None:
+                is_prev = self._is_prev
+            self._is_prev = is_prev
 
-        ret_type = ret_type or self._ret_type
+            ret_type = ret_type or self._ret_type
 
-        if not issubclass(ret_type, (float, datetime.datetime)):
-            raise TypeError("Invalid ret_type, only 'float' or 'datetime' is acceptable.")
+            if not issubclass(ret_type, (float, datetime.datetime)):
+                raise TypeError("Invalid ret_type, only 'float' or 'datetime' is acceptable.")
 
-        result = self._calc_next(is_prev)
-        timestamp = self.datetime_to_timestamp(result)
-        if update_current:
-            self.cur = timestamp
-        if issubclass(ret_type, datetime.datetime):
-            return result
-        return timestamp
+            result = self._calc_next(is_prev)
+            timestamp = self.datetime_to_timestamp(result)
+            if update_current:
+                self.cur = timestamp
+            if issubclass(ret_type, datetime.datetime):
+                return result
+            return timestamp
+        finally:
+            if saved is not None:
+                (
+                    self.cur,
+                    self.tzinfo,
+                    self.start_time,
+                    self.dst_start_time,
+                    self._is_prev,
+                ) = saved
 
     # iterator protocol, to enable direct use of croniter
     # objects in a loop, like "for dt in croniter("5 0 * * *'): ..."
@@ -510,7 +533,12 @@ class croniter:
                 yield self._get_next(
                     ret_type=ret_type, start_time=start_time, update_current=update_current
                 )
-                start_time = None
+                if update_current is not False:
+                    start_time = None
+                # With update_current=False the current iteration is
+                # restored after each peek, so the explicit start_time
+                # has to be passed again or the next peek would be
+                # taken from the restored current instead.
         except CroniterBadDateError:
             if self._max_years_btw_matches_explicitly_set:
                 return
@@ -526,7 +554,12 @@ class croniter:
                 yield self._get_next(
                     ret_type=ret_type, start_time=start_time, update_current=update_current
                 )
-                start_time = None
+                if update_current is not False:
+                    start_time = None
+                # With update_current=False the current iteration is
+                # restored after each peek, so the explicit start_time
+                # has to be passed again or the next peek would be
+                # taken from the restored current instead.
         except CroniterBadDateError:
             if self._max_years_btw_matches_explicitly_set:
                 return
