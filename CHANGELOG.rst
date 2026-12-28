@@ -6,6 +6,14 @@ Changelog
 
 Bugfixes
 ~~~~~~~~
+- ``get_next()``, ``get_prev()``, ``all_next()`` and ``all_prev()`` with
+  ``update_current=False`` no longer move the current iteration when an
+  explicit ``start_time`` is given. The peek applied that ``start_time``
+  with ``set_current()`` and only skipped storing the result, so
+  ``get_current()`` afterwards returned the ``start_time`` (in its
+  timezone) instead of the iteration from before the peek, and the next
+  plain ``get_next()`` continued from there. The state from before the
+  peek is now restored, including when the peek raises.
 - ``expand()`` and ``is_valid()`` no longer put a formatted traceback in the
   ``CroniterBadCronError`` message when an expression trips an unexpected
   ``ValueError`` while being parsed. The message is now the expression and the
