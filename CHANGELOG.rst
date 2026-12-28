@@ -6,6 +6,13 @@ Changelog
 
 Bugfixes
 ~~~~~~~~
+- ``R`` expressions no longer draw from the process-global ``random`` module.
+  Parsing one advanced the application's own random stream, and the values
+  followed whatever state that stream was in, so an application that calls
+  ``random.seed()`` drew the same ``R`` values in every run and the workers of
+  a pre-forked server drew them identically, clustering the schedules ``R`` is
+  there to spread out. Draws now come from a ``random.SystemRandom`` of
+  croniter's own, which keeps no state and so survives ``fork()``.
 - ``expand()`` and ``is_valid()`` no longer put a formatted traceback in the
   ``CroniterBadCronError`` message when an expression trips an unexpected
   ``ValueError`` while being parsed. The message is now the expression and the

@@ -1,3 +1,4 @@
+import random
 import unittest
 from datetime import datetime, timedelta
 
@@ -43,6 +44,22 @@ class CroniterRandomTest(base.TestCase):
         result = obj.get_next(datetime)
         self.assertGreaterEqual(result.year, 2025)
         self.assertLessEqual(result.year, 2030)
+
+    def test_random_leaves_the_global_random_stream_alone(self):
+        """Parsing an R expression must not advance the caller's own stream."""
+        random.seed(1234)
+        state = random.getstate()
+        croniter("R R R R R R R(2025-2030)", self.epoch)
+        self.assertEqual(random.getstate(), state)
+
+    def test_random_does_not_follow_a_seeded_global_random(self):
+        """A seeded application must not draw the same R values every run."""
+        draws = set()
+        for _ in range(10):
+            random.seed(1234)
+            obj = croniter("R R * * *", self.epoch)
+            draws.add((obj.expanded[0][0], obj.expanded[1][0]))
+        self.assertGreater(len(draws), 1)
 
 
 if __name__ == "__main__":
