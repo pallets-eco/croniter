@@ -3887,9 +3887,7 @@ class CroniterTest(base.TestCase):
     def test_update_current_false_with_start_time(self):
         cron = croniter("0 0 * * *", datetime(2026, 1, 1))
         self.assertEqual(
-            cron.get_next(
-                datetime, start_time=datetime(2026, 6, 1), update_current=False
-            ),
+            cron.get_next(datetime, start_time=datetime(2026, 6, 1), update_current=False),
             datetime(2026, 6, 2),
         )
         self.assertEqual(cron.get_current(datetime), datetime(2026, 1, 1))
@@ -3897,27 +3895,19 @@ class CroniterTest(base.TestCase):
 
         cron = croniter("0 0 * * *", datetime(2026, 1, 1))
         self.assertEqual(
-            cron.get_prev(
-                datetime, start_time=datetime(2026, 6, 1), update_current=False
-            ),
+            cron.get_prev(datetime, start_time=datetime(2026, 6, 1), update_current=False),
             datetime(2026, 5, 31),
         )
         self.assertEqual(cron.get_current(datetime), datetime(2026, 1, 1))
 
-        cron = croniter(
-            "0 0 * * *", datetime(2026, 1, 1, tzinfo=timezone.utc)
-        )
+        cron = croniter("0 0 * * *", datetime(2026, 1, 1, tzinfo=timezone.utc))
         self.assertEqual(
             cron.get_next(
                 datetime,
-                start_time=datetime(
-                    2026, 6, 1, tzinfo=zoneinfo.ZoneInfo("America/New_York")
-                ),
+                start_time=datetime(2026, 6, 1, tzinfo=zoneinfo.ZoneInfo("America/New_York")),
                 update_current=False,
             ),
-            datetime(
-                2026, 6, 2, tzinfo=zoneinfo.ZoneInfo("America/New_York")
-            ),
+            datetime(2026, 6, 2, tzinfo=zoneinfo.ZoneInfo("America/New_York")),
         )
         self.assertEqual(
             cron.get_current(datetime),
@@ -3925,9 +3915,7 @@ class CroniterTest(base.TestCase):
         )
 
         cron = croniter("0 0 * * *", datetime(2026, 1, 1))
-        values = cron.all_next(
-            datetime, start_time=datetime(2026, 6, 1), update_current=False
-        )
+        values = cron.all_next(datetime, start_time=datetime(2026, 6, 1), update_current=False)
         self.assertEqual(
             [next(values), next(values)],
             [datetime(2026, 6, 2), datetime(2026, 6, 2)],
@@ -3935,9 +3923,7 @@ class CroniterTest(base.TestCase):
         self.assertEqual(cron.get_current(datetime), datetime(2026, 1, 1))
 
         cron = croniter("0 0 * * *", datetime(2026, 1, 1))
-        values = cron.all_prev(
-            datetime, start_time=datetime(2026, 6, 1), update_current=False
-        )
+        values = cron.all_prev(datetime, start_time=datetime(2026, 6, 1), update_current=False)
         self.assertEqual(
             [next(values), next(values)],
             [datetime(2026, 5, 31), datetime(2026, 5, 31)],
@@ -3946,9 +3932,7 @@ class CroniterTest(base.TestCase):
 
         cron = croniter("0 0 31 2 *", datetime(2026, 1, 1))
         with self.assertRaises(CroniterBadDateError):
-            cron.get_next(
-                datetime, start_time=datetime(2026, 6, 1), update_current=False
-            )
+            cron.get_next(datetime, start_time=datetime(2026, 6, 1), update_current=False)
         self.assertEqual(cron.get_current(datetime), datetime(2026, 1, 1))
 
     def test_issue_2038y(self):
