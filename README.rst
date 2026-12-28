@@ -261,6 +261,16 @@ Example using zoneinfo::
     >>> local_date = datetime(2017, 3, 26, tzinfo=tz)
     >>> val = croniter('0 0 * * *', local_date).get_next(datetime)
 
+When clocks jump from 02:00 to 03:00, croniter returns 03:00 for a daily
+schedule of 02:30. With a wildcard hour, it looks for the next matching
+minute that exists, in this case 03:30::
+
+    >>> start = datetime(2026, 3, 8, 1, 59, tzinfo=zoneinfo.ZoneInfo('America/New_York'))
+    >>> croniter('30 2 * * *', start).get_next(datetime).isoformat()
+    '2026-03-08T03:00:00-04:00'
+    >>> croniter('30 * * * *', start).get_next(datetime).isoformat()
+    '2026-03-08T03:30:00-04:00'
+
 Example using pytz::
 
     >>> import pytz
