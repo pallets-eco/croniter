@@ -145,6 +145,15 @@ VALID_LEN_EXPRESSION = {a for a in CRON_FIELDS if isinstance(a, int)}
 
 MARKER = object()
 
+# An "R" field is drawn here rather than from the process-global ``random``
+# module. Parsing an expression would otherwise advance the application's own
+# random stream, and the draw would follow whatever state that stream is in:
+# an application that calls ``random.seed()`` picks the same "R" values in
+# every run, and the workers of a pre-forked server inherit one state and so
+# pick them identically, which is the clustering "R" is there to avoid.
+# ``SystemRandom`` keeps no state of its own, so it survives ``fork()`` too.
+_RANDOM = random.SystemRandom()
+
 
 def datetime_to_timestamp(d):
     if d.tzinfo is not None:
@@ -1883,7 +1892,7 @@ class HashExpander:
         if range_begin is None:
             range_begin = self.cron.RANGES[idx][0]
         if hash_type == "r":
-            crc = random.randint(0, 0xFFFFFFFF)
+            crc = _RANDOM.randint(0, 0xFFFFFFFF)
         else:
             crc = binascii.crc32(hash_id) & 0xFFFFFFFF
         return ((crc >> idx) % (range_end - range_begin + 1)) + range_begin
