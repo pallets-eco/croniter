@@ -1684,6 +1684,29 @@ class CroniterTest(base.TestCase):
         self.assertFalse(croniter.is_valid("0 0 30,31 2 *", strict=True))
         self.assertFalse(croniter.is_valid("0 0 31 4 *", strict=True))
 
+    def test_is_valid_strict_field_holding_a_wildcard(self):
+        # A field is unrestricted as soon as its expansion holds "*", which is how
+        # iteration reads it: "*,31" is every day of the month. The check compared the
+        # whole expansion to ["*"] instead, so it disagreed with what croniter then ran.
+        base = datetime(2024, 1, 1)
+        for expr, first in (
+            ("0 0 *,31 2 *", datetime(2024, 2, 1)),  # every February day
+            ("0 0 31,* 2 *", datetime(2024, 2, 1)),
+            ("0 0 31 *,2 *", datetime(2024, 1, 31)),  # every month, so January 31
+            ("0 0 29 2 * 0 *,2023", datetime(2024, 2, 29)),  # every year, so 2024
+        ):
+            self.assertTrue(croniter.is_valid(expr, strict=True), expr)
+            croniter.expand(expr, strict=True)  # must not raise
+            self.assertEqual(croniter(expr, base).get_next(datetime), first, expr)
+        # The other direction: a day-of-week field holding "*" is unrestricted too, so
+        # it is not a weekday side that can rescue an impossible day of month.
+        for expr in ("0 0 31 2 *,1", "0 0 31 2 1,*", "0 0 30 2 *,0"):
+            self.assertFalse(croniter.is_valid(expr, strict=True), expr)
+            with self.assertRaises(CroniterBadCronError):
+                croniter.expand(expr, strict=True)
+            with self.assertRaises(CroniterBadDateError):
+                croniter(expr, base).get_next(datetime)
+
     def test_nearest_weekday_basic(self):
         # 15W: nearest weekday to the 15th
         # Jan 2024: 15th is Monday -> fires on 15th
