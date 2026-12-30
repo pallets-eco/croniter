@@ -6,6 +6,9 @@ Changelog
 
 Bugfixes
 ~~~~~~~~
+- With ``expand_from_start_time=True``, a fractional start before the Unix
+  epoch now takes its step phase from the second it falls in. Previously
+  a start at 23:59:59.5 UTC on December 31, 1969 used midnight's phase.
 - ``expand()`` and ``is_valid()`` no longer put a formatted traceback in the
   ``CroniterBadCronError`` message when an expression trips an unexpected
   ``ValueError`` while being parsed. The message is now the expression and the
