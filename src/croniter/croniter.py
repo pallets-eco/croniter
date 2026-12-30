@@ -1566,6 +1566,81 @@ class croniter:
                             f" can never occur in month(s) {int_months}"
                         )
 
+            # The "#" / "L" weekday forms and a "W" day-of-month intersect with
+            # the sibling day field instead of unioning with it, so a combination
+            # can be unsatisfiable even though each field is in range on its own:
+            # the last Friday of a month is never in days 1-7 ("0 0 1-7 * L5"),
+            # and the nearest weekday to the 15th is never the last Monday
+            # ("0 0 15W * L1"). A "#" form can also name a weekday occurrence the
+            # named month and year do not have ("0 0 * 2 1#5 0 2023"). Strict
+            # validation is the caller asking whether the schedule can ever
+            # fire, so check that a candidate day actually exists. Without a
+            # year restriction the Gregorian calendar repeats every 400 years,
+            # which bounds the search; a year field or strict_year narrows it
+            # to the years named there, as in the February check above.
+            if nth_weekday_of_month or (nearest_weekday and expanded[DOW_FIELD] != ["*"]):
+                if strict_year is not None:
+                    search_years = (
+                        [strict_year] if isinstance(strict_year, int) else list(strict_year)
+                    )
+                elif len(expanded) > YEAR_FIELD and expanded[YEAR_FIELD] != ["*"]:
+                    search_years = [y for y in expanded[YEAR_FIELD] if isinstance(y, int)]
+                else:
+                    search_years = range(2000, 2400)
+                search_months = (
+                    range(1, 13)
+                    if months == ["*"]
+                    else [m for m in months if isinstance(m, int)]
+                )
+                found = False
+                for year in search_years:
+                    if isinstance(year, bool) or not isinstance(year, int):
+                        raise TypeError(
+                            "strict_year must be an int or an iterable of ints, "
+                            f"not {type(year).__name__!r}"
+                        )
+                    for month in search_months:
+                        last_day = _last_day_of_month(year, month)
+                        if nth_weekday_of_month:
+                            candidates = set()
+                            for weekday, nth_values in nth_weekday_of_month.items():
+                                occurrences = cls._get_nth_weekday_of_month(year, month, weekday)
+                                for nth in nth_values:
+                                    if nth == "l":
+                                        candidates.add(occurrences[-1])
+                                    elif nth <= len(occurrences):
+                                        candidates.add(occurrences[nth - 1])
+                            for day in candidates:
+                                if nearest_weekday:
+                                    found = day == cls._get_nearest_weekday(
+                                        year, month, next(iter(nearest_weekday))
+                                    )
+                                elif days == ["*"]:
+                                    found = True
+                                else:
+                                    found = day in days or ("l" in days and day == last_day)
+                                if found:
+                                    break
+                        else:
+                            # A "W" day against a plain day-of-week: the clamped
+                            # nearest weekday either falls on a named weekday in
+                            # some searched month or it never does.
+                            day = cls._get_nearest_weekday(
+                                year, month, next(iter(nearest_weekday))
+                            )
+                            weekday = (calendar.weekday(year, month, day) + 1) % 7
+                            found = weekday in expanded[DOW_FIELD]
+                        if found:
+                            break
+                    if found:
+                        break
+                if not found:
+                    raise CroniterBadCronError(
+                        f"[{expr_format}] is not acceptable. The day-of-month and "
+                        "day-of-week combination can never occur in the named "
+                        "month(s) and year(s)"
+                    )
+
         return expanded, nth_weekday_of_month, expressions, nearest_weekday
 
     @classmethod
