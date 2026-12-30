@@ -149,7 +149,11 @@ expression invalid. Pass the ``day_or`` you run the schedule with::
     >>> croniter.is_valid('0 0 31 2 1', strict=True, day_or=False)  # False (never fires)
 
 The ``#`` and ``L`` day-of-week forms always intersect with the day of month, so
-``0 0 31 2 1#1`` and ``0 0 31 2 L1`` stay invalid.
+``0 0 31 2 1#1`` and ``0 0 31 2 L1`` stay invalid. Strict validation also rejects
+special day combinations that can never meet, such as ``0 0 1-7 * L5`` (the last
+Friday of a month is never in days 1-7) and ``0 0 15W * L1`` (the nearest weekday
+to the 15th is never the last Monday), and a ``#`` form naming an occurrence the
+named month and year do not have, such as ``0 0 * 2 1#5 0 2023``.
 
 The ``strict``, ``strict_year`` and ``day_or`` parameters are also available on ``expand()``::
 
