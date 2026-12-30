@@ -1684,6 +1684,40 @@ class CroniterTest(base.TestCase):
         self.assertFalse(croniter.is_valid("0 0 30,31 2 *", strict=True))
         self.assertFalse(croniter.is_valid("0 0 31 4 *", strict=True))
 
+    def test_is_valid_strict_special_day_intersection(self):
+        # The "#" / "L" weekday forms and a "W" day-of-month intersect with the
+        # sibling day field, so these combinations can never fire even though
+        # every field is in range on its own. Non-strict validation is syntax
+        # only and still accepts them.
+        for expr in (
+            "0 0 1-7 * L5",  # last Friday is day 22-31, never 1-7
+            "0 0 15 * L5",  # last Friday is never the 15th
+            "0 0 15W * L1",  # nearest weekday to the 15th is 14-16, last Monday 22-28
+            "0 0 15W * 1#1",  # first Monday is day 1-7
+            "0 0 L * 1#1",  # last day is 28-31, first Monday is 1-7
+            "0 0 * 2 1#5 0 2023",  # February 2023 has no 5th Monday
+        ):
+            self.assertTrue(croniter.is_valid(expr), expr)
+            self.assertFalse(croniter.is_valid(expr, strict=True), expr)
+            with self.assertRaises(CroniterBadCronError, msg=expr):
+                croniter.expand(expr, strict=True)
+        # The same shapes with a reachable candidate stay valid, and the first
+        # fire time is the one strict validation found.
+        base = datetime(2024, 1, 1)
+        for expr, first in (
+            ("0 0 25-27 * L5", datetime(2024, 1, 26)),
+            ("0 0 15W * 1", datetime(2024, 1, 15)),
+            ("0 0 15 * 5#3", datetime(2024, 3, 15)),
+            ("0 0 L * L1", datetime(2024, 9, 30)),
+            ("0 0 * 2 1#5", datetime(2044, 2, 29)),
+            ("0 0 31W 2 *", datetime(2024, 2, 29)),
+        ):
+            self.assertTrue(croniter.is_valid(expr, strict=True), expr)
+            self.assertEqual(croniter(expr, base).get_next(datetime), first, expr)
+        # strict_year narrows the search the same way a year field does.
+        self.assertFalse(croniter.is_valid("0 0 * 2 1#5", strict=True, strict_year=2023))
+        self.assertTrue(croniter.is_valid("0 0 * 2 1#5", strict=True, strict_year=2044))
+
     def test_nearest_weekday_basic(self):
         # 15W: nearest weekday to the 15th
         # Jan 2024: 15th is Monday -> fires on 15th
