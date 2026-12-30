@@ -60,6 +60,18 @@ class CroniterTest(base.TestCase):
         # Without a start_time, iteration is unaffected.
         self.assertEqual(c.get_next(datetime), datetime(2024, 1, 15, 10, 45))
 
+    def test_step_phase_uses_the_start_second_before_the_epoch(self):
+        # Half a second before midnight still belongs to 23:59:59.
+        start = datetime(1969, 12, 31, 23, 59, 59, 500000)
+        for expr, expected in (
+            ("* * * * * */15", datetime(1970, 1, 1, 0, 0, 14)),
+            ("*/15 * * * *", datetime(1970, 1, 1, 0, 14)),
+            ("0 */6 * * *", datetime(1970, 1, 1, 5)),
+        ):
+            with self.subTest(expr=expr):
+                itr = croniter(expr, start, expand_from_start_time=True)
+                self.assertEqual(itr.get_next(datetime), expected)
+
     def test_epoch_start_time_rejected_with_expand_from_start_time(self):
         # 0 and 0.0 are valid UNIX timestamps, so they must hit the same
         # guard as any other explicit start_time instead of silently

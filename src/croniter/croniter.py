@@ -1406,8 +1406,10 @@ class croniter:
                         # replaces -- "10-20/7" is 10,17 by default but 14 alone from
                         # a start at minute 7 -- which is inherent to re-phasing inside
                         # a bounded window, not a value being dropped.
+                        # Truncating a negative timestamp would move a fractional
+                        # start into the next second, possibly even the next day.
                         phase = cls._get_low_from_current_date_number(
-                            field_index, int(step), int(from_timestamp), from_timestamp_tz
+                            field_index, int(step), from_timestamp, from_timestamp_tz
                         )
                         if phase < low:
                             phase += -(-(low - phase) // step) * step
