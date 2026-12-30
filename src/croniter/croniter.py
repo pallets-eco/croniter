@@ -1535,8 +1535,12 @@ class croniter:
             # excluded because they intersect with day-of-month instead, so an
             # impossible day-of-month still rules those expressions out. With
             # day_or=False both fields must hold, so nothing is rescued.
-            dow_rescues = day_or and expanded[DOW_FIELD] != ["*"] and not nth_weekday_of_month
-            if "l" not in days and days != ["*"] and months != ["*"] and not dow_rescues:
+            # A field is unrestricted as soon as its expansion *holds* "*", which is how
+            # _calc_next and the proc_ helpers read it: "*,31" is every day of the
+            # month, not the 31st. Comparing the whole expansion to ["*"] read such a
+            # field as restricted.
+            dow_rescues = day_or and "*" not in expanded[DOW_FIELD] and not nth_weekday_of_month
+            if "l" not in days and "*" not in days and "*" not in months and not dow_rescues:
                 int_days = [d for d in days if isinstance(d, int) and d not in nearest_weekday]
                 int_months = [m for m in months if isinstance(m, int)]
                 if int_days and int_months:
@@ -1552,7 +1556,7 @@ class croniter:
                                 has_leap_year = any(calendar.isleap(y) for y in strict_year)
                         elif len(expanded) > YEAR_FIELD:
                             years = expanded[YEAR_FIELD]
-                            if years != ["*"]:
+                            if "*" not in years:
                                 int_years = [y for y in years if isinstance(y, int)]
                                 if int_years:
                                     has_leap_year = any(calendar.isleap(y) for y in int_years)

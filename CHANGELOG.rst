@@ -6,6 +6,12 @@ Changelog
 
 Bugfixes
 ~~~~~~~~
+- ``is_valid(strict=True)`` and ``expand(strict=True)`` now read a field holding
+  ``*`` as unrestricted, the way iteration does. ``0 0 *,31 2 *`` is every day of
+  February, ``0 0 31 *,2 *`` is every month and ``0 0 29 2 * 0 *,2023`` is every
+  year, and all three were rejected; ``0 0 31 2 *,1`` has no restricted weekday
+  side to rescue February 31st under ``day_or=True``, and was accepted although it
+  never fires.
 - ``expand()`` and ``is_valid()`` no longer put a formatted traceback in the
   ``CroniterBadCronError`` message when an expression trips an unexpected
   ``ValueError`` while being parsed. The message is now the expression and the
