@@ -6,6 +6,9 @@ Changelog
 
 Bugfixes
 ~~~~~~~~
+- ``get_next()``/``get_prev()`` with ``update_current=False`` and an explicit
+  ``start_time`` no longer move the current iteration to that ``start_time``
+  (or adopt its timezone); peeking leaves the iterator untouched.
 - ``expand()`` and ``is_valid()`` no longer put a formatted traceback in the
   ``CroniterBadCronError`` message when an expression trips an unexpected
   ``ValueError`` while being parsed. The message is now the expression and the
