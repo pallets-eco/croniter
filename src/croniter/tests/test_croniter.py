@@ -3884,6 +3884,39 @@ class CroniterTest(base.TestCase):
         self.assertEqual(uretp, uretap)
         self.assertEqual(uretn, uretan)
 
+    def test_update_current_false_with_start_time(self):
+        # Peeking from an explicit start_time must leave the current
+        # iteration (and its timezone) where it was.
+        cron = croniter("0 0 * * *", datetime(2026, 1, 1))
+        self.assertEqual(
+            cron.get_next(
+                datetime, start_time=datetime(2026, 6, 1), update_current=False
+            ),
+            datetime(2026, 6, 2),
+        )
+        self.assertEqual(cron.get_current(datetime), datetime(2026, 1, 1))
+        self.assertEqual(cron.get_next(datetime), datetime(2026, 1, 2))
+
+        self.assertEqual(
+            cron.get_prev(
+                datetime, start_time=datetime(2026, 6, 1), update_current=False
+            ),
+            datetime(2026, 5, 31),
+        )
+        self.assertEqual(cron.get_current(datetime), datetime(2026, 1, 2))
+
+        tokyo = zoneinfo.ZoneInfo("Asia/Tokyo")
+        cron = croniter("0 0 * * *", datetime(2026, 1, 1, tzinfo=timezone.utc))
+        cron.get_next(
+            datetime,
+            start_time=datetime(2026, 6, 1, tzinfo=tokyo),
+            update_current=False,
+        )
+        self.assertEqual(
+            cron.get_current(datetime),
+            datetime(2026, 1, 1, tzinfo=timezone.utc),
+        )
+
     def test_issue_2038y(self):
         base = datetime(2040, 1, 1, 0, 0)
         itr = croniter("* * * * *", base)

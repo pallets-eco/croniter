@@ -473,23 +473,45 @@ class croniter:
             )
         if update_current is None:
             update_current = True
-        self.set_current(start_time, force=True)
-        if is_prev is None:
-            is_prev = self._is_prev
-        self._is_prev = is_prev
+        # Peeking must not disturb the iterator: an explicit start_time is
+        # applied through set_current(), which also replaces the timezone,
+        # so save the state it overwrites and put it back afterwards.
+        saved_state = None
+        if not update_current:
+            saved_state = (
+                self.cur,
+                self.start_time,
+                self.dst_start_time,
+                self.tzinfo,
+                self._is_prev,
+            )
+        try:
+            self.set_current(start_time, force=True)
+            if is_prev is None:
+                is_prev = self._is_prev
+            self._is_prev = is_prev
 
-        ret_type = ret_type or self._ret_type
+            ret_type = ret_type or self._ret_type
 
-        if not issubclass(ret_type, (float, datetime.datetime)):
-            raise TypeError("Invalid ret_type, only 'float' or 'datetime' is acceptable.")
+            if not issubclass(ret_type, (float, datetime.datetime)):
+                raise TypeError("Invalid ret_type, only 'float' or 'datetime' is acceptable.")
 
-        result = self._calc_next(is_prev)
-        timestamp = self.datetime_to_timestamp(result)
-        if update_current:
-            self.cur = timestamp
-        if issubclass(ret_type, datetime.datetime):
-            return result
-        return timestamp
+            result = self._calc_next(is_prev)
+            timestamp = self.datetime_to_timestamp(result)
+            if update_current:
+                self.cur = timestamp
+            if issubclass(ret_type, datetime.datetime):
+                return result
+            return timestamp
+        finally:
+            if saved_state is not None:
+                (
+                    self.cur,
+                    self.start_time,
+                    self.dst_start_time,
+                    self.tzinfo,
+                    self._is_prev,
+                ) = saved_state
 
     # iterator protocol, to enable direct use of croniter
     # objects in a loop, like "for dt in croniter("5 0 * * *'): ..."
